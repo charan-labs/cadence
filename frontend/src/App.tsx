@@ -1,0 +1,119 @@
+import { useEffect, useState } from 'react';
+import { Navbar } from './components/Navbar';
+import { Hero } from './components/Hero';
+import { CalendarPreview } from './components/CalendarPreview';
+import { Features } from './components/Features';
+import { WhyChooseUs } from './components/WhyChooseUs';
+import { GoogleCalendarSync } from './components/GoogleCalendarSync';
+import { CallToAction } from './components/CallToAction';
+import { Footer } from './components/Footer';
+import { LoginPage } from './pages/LoginPage';
+import { RegisterPage } from './pages/RegisterPage';
+import type { AuthUser } from './types/auth';
+
+type RoutePath = '/' | '/login' | '/register';
+
+const TOKEN_STORAGE_KEY = 'cadence_auth_token';
+
+function getRouteFromLocation(): RoutePath {
+  const path = window.location.pathname;
+  if (path === '/login') return '/login';
+  if (path === '/register') return '/register';
+  return '/';
+}
+
+export function App() {
+  const [route, setRoute] = useState<RoutePath>(getRouteFromLocation);
+  const [user, setUser] = useState<AuthUser | null>(null);
+
+  const navigate = (to: RoutePath) => {
+    if (window.location.pathname !== to) {
+      window.history.pushState({}, '', to);
+    }
+    setRoute(to);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const onPopState = () => setRoute(getRouteFromLocation());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!token) return;
+
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (res) => {
+        if (!res.ok) {
+          localStorage.removeItem(TOKEN_STORAGE_KEY);
+          return;
+        }
+        const data = (await res.json()) as { user?: AuthUser };
+        if (data.user) {
+          setUser(data.user);
+        }
+      })
+      .catch(() => {
+        // Backend may be offline during static preview
+      });
+  }, []);
+
+  const handleAuthSuccess = (authedUser: AuthUser, token: string) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    setUser(authedUser);
+    navigate('/');
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setUser(null);
+  };
+
+  if (route === '/login') {
+    return (
+      <LoginPage
+        onBackHome={() => navigate('/')}
+        onSwitchToRegister={() => navigate('/register')}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    );
+  }
+
+  if (route === '/register') {
+    return (
+      <RegisterPage
+        onBackHome={() => navigate('/')}
+        onSwitchToLogin={() => navigate('/login')}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
+      <Navbar
+        user={user}
+        onLoginClick={() => navigate('/login')}
+        onRegisterClick={() => navigate('/register')}
+        onLogout={handleLogout}
+      />
+
+      <main>
+        <Hero />
+        <CalendarPreview />
+        <Features />
+        <WhyChooseUs />
+        <GoogleCalendarSync />
+        <CallToAction />
+      </main>
+
+      <Footer />
+    </div>
+  );
+}
+
+export default App;

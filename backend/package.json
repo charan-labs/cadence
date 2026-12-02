@@ -1,0 +1,14 @@
+{
+  "name": "cadence-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts"
+  },
+  "dependencies": {
+    "@libsql/client": "^0.15.15",
+    "promise-limit": "^2.7.0"
+  }
+}
