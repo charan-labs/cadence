@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Check, Plus, Trash2, X, CheckSquare, Clock } from 'lucide-react';
 import type { TaskItem } from '../../types/dashboard';
+import { CustomDatePicker, CustomTimePicker } from '../ui/CustomPickers';
 
 interface TasksPanelProps {
   isOpen: boolean;
@@ -90,31 +91,24 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({
               : 'border-[#E4DDD0] bg-[#FAF7F2] text-[#171412]'
           }`}
         />
-        <div className="flex gap-1.5">
-          <input
-            type="date"
+        <div className="flex items-center gap-1.5">
+          <CustomDatePicker
             value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-            className={`flex-1 rounded-lg border px-2 py-1 text-[11px] ${
-              isDark
-                ? 'border-white/15 bg-white/5 text-white'
-                : 'border-[#E4DDD0] bg-[#FAF7F2]'
-            }`}
+            onChange={setDueDate}
+            isDark={isDark}
+            align="right"
+            className="flex-1"
           />
-          <input
-            type="time"
+          <CustomTimePicker
             value={dueTime}
-            onChange={(e) => setDueTime(e.target.value)}
-            className={`w-24 rounded-lg border px-2 py-1 text-[11px] ${
-              isDark
-                ? 'border-white/15 bg-white/5 text-white'
-                : 'border-[#E4DDD0] bg-[#FAF7F2]'
-            }`}
+            onChange={setDueTime}
+            isDark={isDark}
+            className="w-22"
           />
           <button
             type="submit"
             disabled={adding}
-            className="inline-flex items-center justify-center rounded-lg bg-[#2A6F5B] px-2.5 py-1 text-white hover:bg-[#215747]"
+            className="inline-flex h-8 items-center justify-center rounded-xl bg-[#2A6F5B] px-2.5 text-white hover:bg-[#215747]"
             aria-label="Add task"
           >
             <Plus className="h-4 w-4" />

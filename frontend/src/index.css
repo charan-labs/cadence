@@ -7,6 +7,15 @@
 }
 
 @layer base {
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  *::-webkit-scrollbar {
+    display: none;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;

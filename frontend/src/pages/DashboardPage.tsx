@@ -285,6 +285,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
+  const handleCreateCalendar = async (payload: {
+    name: string;
+    category: string;
+    color: string;
+    groupType: 'my' | 'other';
+  }) => {
+    const res = await fetch('/api/calendars', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as { calendar?: CalendarSource };
+    if (res.ok && data.calendar) {
+      setCalendars((prev) => [...prev, data.calendar!]);
+    }
+  };
+
+  const handleDeleteCalendar = async (id: string) => {
+    const res = await fetch(`/api/calendars/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      setCalendars((prev) => prev.filter((c) => c.id !== id));
+    }
+  };
+
   const handleToggleCalendar = async (cal: CalendarSource) => {
     const nextVis = !cal.isVisible;
     setCalendars((prev) =>
@@ -556,6 +583,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 onDuplicateEvent={handleDuplicateEvent}
                 onDeleteEvent={handleDeleteEvent}
                 onRsvpEvent={handleRsvpEvent}
+                onCreateCalendar={handleCreateCalendar}
+                onDeleteCalendar={handleDeleteCalendar}
                 onToggleCalendar={handleToggleCalendar}
                 onChangeCalendarColor={handleChangeCalendarColor}
                 onCreateTask={handleCreateTask}

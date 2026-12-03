@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Shield, Lock, Trash2, Users } from 'lucide-react';
 import type { ManagedUser } from '../types/dashboard';
+import { CustomSelect } from './ui/CustomPickers';
 
 interface UserManagementPanelProps {
   users: ManagedUser[];
@@ -78,8 +79,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs">
-        <div className="overflow-x-auto">
+      <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs">
+        <div className="overflow-visible">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-[#E4DDD0] bg-[#FAF7F2] font-mono text-[11px] uppercase tracking-wider text-[#635B52]">
@@ -128,20 +129,19 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                           Permanently Protected
                         </span>
                       ) : canModifyRole ? (
-                        <select
-                          disabled={isBusy}
+                        <CustomSelect
                           value={u.role}
-                          onChange={(e) =>
-                            handleRoleSelect(u.id, e.target.value)
-                          }
-                          className="rounded-lg border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-1.5 text-xs font-medium text-[#171412] focus:border-[#E85D3F] focus:outline-none disabled:opacity-50"
-                        >
-                          {assignableRoles.map((r) => (
-                            <option key={r} value={r}>
-                              {r}
-                            </option>
-                          ))}
-                        </select>
+                          options={assignableRoles.map((r) => ({
+                            value: r,
+                            label: r,
+                          }))}
+                          onChange={(nextRole) => {
+                            if (!isBusy && nextRole !== u.role) {
+                              void handleRoleSelect(u.id, nextRole);
+                            }
+                          }}
+                          className="w-38"
+                        />
                       ) : (
                         <span className="text-xs text-[#8C8275]">—</span>
                       )}

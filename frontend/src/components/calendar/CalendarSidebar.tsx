@@ -9,8 +9,13 @@ import {
   Check,
   Share2,
   CheckSquare,
+  Trash2,
+  X,
 } from 'lucide-react';
-import type { CalendarSource } from '../../types/dashboard';
+import type {
+  CalendarSource,
+  DashboardEventCategory,
+} from '../../types/dashboard';
 import {
   CALENDAR_COLOR_SWATCHES,
   formatYMD,
@@ -27,6 +32,13 @@ interface CalendarSidebarProps {
   isDark: boolean;
   onSelectDate: (date: Date) => void;
   onOpenCreate: () => void;
+  onCreateCalendar: (payload: {
+    name: string;
+    category: DashboardEventCategory;
+    color: string;
+    groupType: 'my' | 'other';
+  }) => Promise<void>;
+  onDeleteCalendar: (id: string) => Promise<void>;
   onToggleCalendar: (id: string) => void;
   onChangeCalendarColor: (id: string, color: string) => void;
   onOpenShareCalendar: (cal: CalendarSource) => void;
@@ -58,6 +70,8 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   isDark,
   onSelectDate,
   onOpenCreate,
+  onCreateCalendar,
+  onDeleteCalendar,
   onToggleCalendar,
   onChangeCalendarColor,
   onOpenShareCalendar,
@@ -70,6 +84,14 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const [otherOpen, setOtherOpen] = useState(true);
   const [sharedOpen, setSharedOpen] = useState(true);
   const [colorPickerId, setColorPickerId] = useState<string | null>(null);
+
+  // Add calendar inline form
+  const [addCalOpen, setAddCalOpen] = useState(false);
+  const [newCalName, setNewCalName] = useState('');
+  const [newCalColor, setNewCalColor] = useState(CALENDAR_COLOR_SWATCHES[0]);
+  const [newCalCategory, setNewCalCategory] =
+    useState<DashboardEventCategory>('personal');
+  const [creatingCal, setCreatingCal] = useState(false);
 
   const miniDays = getMonthGridDays(
     miniMonth.getFullYear(),
@@ -91,11 +113,30 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
       ? ['M', 'T', 'W', 'T', 'F', 'S', 'S']
       : ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+  const handleAddCalendar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newCalName.trim().length < 2) return;
+    setCreatingCal(true);
+    try {
+      await onCreateCalendar({
+        name: newCalName.trim(),
+        category: newCalCategory,
+        color: newCalColor,
+        groupType: 'my',
+      });
+      setNewCalName('');
+      setAddCalOpen(false);
+    } finally {
+      setCreatingCal(false);
+    }
+  };
+
   const renderCalendarItem = (cal: CalendarSource) => {
     const pickerOpen = colorPickerId === cal.id;
     const canShare =
       cal.permissionLevel === 'owner' ||
       cal.permissionLevel === 'manage_sharing';
+    const isOwner = cal.permissionLevel === 'owner';
 
     return (
       <div
@@ -137,14 +178,14 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
               setColorPickerId((prev) => (prev === cal.id ? null : cal.id))
             }
             className="rounded p-1 text-[#8C8275] hover:bg-black/5 hover:text-[#E85D3F]"
-            aria-label={`Customize ${cal.name} color`}
+            aria-label={`Options for ${cal.name}`}
           >
             <MoreVertical className="h-3.5 w-3.5" />
           </button>
         </div>
 
         {pickerOpen && (
-          <div className="absolute right-0 top-8 z-30 w-44 rounded-xl border border-[#E4DDD0] bg-[#FFFDF9] p-3 text-[#171412] shadow-xl">
+          <div className="absolute right-0 top-8 z-30 w-48 rounded-xl border border-[#E4DDD0] bg-[#FFFDF9] p-3 text-[#171412] shadow-xl">
             <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#635B52]">
               Calendar Color
             </p>
@@ -167,6 +208,22 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 </button>
               ))}
             </div>
+
+            {isOwner && (
+              <div className="mt-3 border-t border-[#EFE9DE] pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setColorPickerId(null);
+                    void onDeleteCalendar(cal.id);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#B83B20] transition-colors hover:bg-[#FCEEE9]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete calendar
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -271,18 +328,90 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
 
       {/* Calendars List */}
       <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
-        <button
-          type="button"
-          onClick={() => setMyOpen((p) => !p)}
-          className="flex w-full items-center justify-between text-xs font-bold"
-        >
-          <span>My calendars</span>
-          {myOpen ? (
-            <ChevronUp className="h-3.5 w-3.5 text-[#8C8275]" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5 text-[#8C8275]" />
-          )}
-        </button>
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setMyOpen((p) => !p)}
+            className="flex flex-1 items-center gap-1.5 text-left text-xs font-bold"
+          >
+            <span>My calendars</span>
+            {myOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 text-[#8C8275]" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-[#8C8275]" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMyOpen(true);
+              setAddCalOpen((p) => !p);
+            }}
+            className="rounded-lg p-1 text-[#8C8275] hover:bg-[#E85D3F]/10 hover:text-[#E85D3F]"
+            aria-label="Add new calendar"
+            title="Add calendar"
+          >
+            {addCalOpen ? (
+              <X className="h-3.5 w-3.5" />
+            ) : (
+              <Plus className="h-3.5 w-3.5" />
+            )}
+          </button>
+        </div>
+
+        {/* Inline Add Calendar Form */}
+        {addCalOpen && (
+          <form
+            onSubmit={handleAddCalendar}
+            className="mt-2.5 space-y-2 rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] p-2.5 text-[#171412]"
+          >
+            <input
+              type="text"
+              required
+              value={newCalName}
+              onChange={(e) => setNewCalName(e.target.value)}
+              placeholder="Calendar name..."
+              className="w-full rounded-lg border border-[#E4DDD0] bg-white px-2.5 py-1.5 text-xs focus:border-[#E85D3F] focus:outline-none"
+            />
+            <select
+              value={newCalCategory}
+              onChange={(e) =>
+                setNewCalCategory(e.target.value as DashboardEventCategory)
+              }
+              className="w-full rounded-lg border border-[#E4DDD0] bg-white px-2 py-1 text-[11px]"
+            >
+              <option value="college">College</option>
+              <option value="work">Work</option>
+              <option value="meetings">Meetings</option>
+              <option value="personal">Personal</option>
+            </select>
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex gap-1">
+                {CALENDAR_COLOR_SWATCHES.slice(0, 5).map((sw) => (
+                  <button
+                    key={sw}
+                    type="button"
+                    onClick={() => setNewCalColor(sw)}
+                    className="flex h-4 w-4 items-center justify-center rounded-full"
+                    style={{ backgroundColor: sw }}
+                  >
+                    {newCalColor === sw && (
+                      <Check className="h-2.5 w-2.5 text-white" />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="submit"
+                disabled={creatingCal}
+                className="rounded-lg bg-[#E85D3F] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#D44A2C]"
+              >
+                Add
+              </button>
+            </div>
+          </form>
+        )}
+
         {myOpen && (
           <div className="mt-2.5 space-y-1">
             {myCalendars.map(renderCalendarItem)}

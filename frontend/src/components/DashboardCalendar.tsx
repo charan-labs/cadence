@@ -42,6 +42,7 @@ import { NotificationsPanel } from './calendar/NotificationsPanel';
 import { ShareCalendarModal } from './calendar/ShareCalendarModal';
 import { TasksPanel } from './calendar/TasksPanel';
 import { SettingsAndSyncModal } from './calendar/SettingsAndSyncModal';
+import { CustomDatePicker, CustomSelect } from './ui/CustomPickers';
 
 type CalendarView = 'day' | 'week' | 'month' | 'year' | 'schedule' | 'custom';
 
@@ -97,6 +98,13 @@ interface DashboardCalendarProps {
     eventId: string,
     status: 'accepted' | 'declined' | 'tentative'
   ) => Promise<void>;
+  onCreateCalendar: (payload: {
+    name: string;
+    category: DashboardEventCategory;
+    color: string;
+    groupType: 'my' | 'other';
+  }) => Promise<void>;
+  onDeleteCalendar: (id: string) => Promise<void>;
   onToggleCalendar: (cal: CalendarSource) => Promise<void>;
   onChangeCalendarColor: (calId: string, color: string) => Promise<void>;
   onCreateTask: (payload: {
@@ -148,6 +156,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   onDuplicateEvent,
   onDeleteEvent,
   onRsvpEvent,
+  onCreateCalendar,
+  onDeleteCalendar,
   onToggleCalendar,
   onChangeCalendarColor,
   onCreateTask,
@@ -715,14 +725,11 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           </h2>
 
           {/* Jump to any date */}
-          <input
-            type="date"
+          <CustomDatePicker
             value={formatYMD(currentDate)}
-            onChange={(e) => {
-              if (e.target.value) setCurrentDate(parseYMD(e.target.value));
-            }}
-            className="rounded-lg border border-current/15 bg-transparent px-2 py-1 font-mono text-[11px]"
-            aria-label="Jump to date"
+            onChange={(ymd) => setCurrentDate(parseYMD(ymd))}
+            isDark={isDark}
+            className="w-34"
           />
         </div>
 
@@ -740,22 +747,14 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           </div>
 
           {/* Timezone quick selector */}
-          <div className="hidden items-center gap-1 rounded-xl border border-current/15 px-2 py-1 text-[11px] xl:flex">
-            <Globe className="h-3.5 w-3.5 text-[#8C8275]" />
-            <select
-              value={preferences.timezone}
-              onChange={(e) =>
-                onUpdatePreferences({ timezone: e.target.value })
-              }
-              className="bg-transparent font-mono text-[11px] focus:outline-none"
-            >
-              {TIMEZONES.map((tz) => (
-                <option key={tz.value} value={tz.value} className="text-black">
-                  {tz.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <CustomSelect
+            value={preferences.timezone}
+            options={TIMEZONES}
+            onChange={(tz) => onUpdatePreferences({ timezone: tz })}
+            icon={<Globe className="h-3.5 w-3.5 shrink-0 text-[#8C8275]" />}
+            isDark={isDark}
+            className="hidden xl:block"
+          />
 
           {/* Views Switcher */}
           <div className="flex flex-wrap items-center rounded-xl border border-current/15 p-1 text-xs font-semibold">
@@ -876,6 +875,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             isDark={isDark}
             onSelectDate={(d) => setCurrentDate(d)}
             onOpenCreate={() => openCreateAtSlot(formatYMD(currentDate), 9)}
+            onCreateCalendar={onCreateCalendar}
+            onDeleteCalendar={onDeleteCalendar}
             onToggleCalendar={(id) => {
               const cal = calendars.find((c) => c.id === id);
               if (cal) void onToggleCalendar(cal);

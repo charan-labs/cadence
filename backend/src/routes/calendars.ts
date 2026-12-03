@@ -195,6 +195,32 @@ export async function handleCalendarsRoutes(
     });
   }
 
+  // Delete owned calendar
+  if (
+    url.pathname.startsWith('/api/calendars/') &&
+    !url.pathname.includes('/share') &&
+    req.method === 'DELETE'
+  ) {
+    const calId = url.pathname.slice('/api/calendars/'.length).trim();
+    const existing = await db.execute({
+      sql: 'SELECT id FROM calendars WHERE id = ? AND owner_id = ? LIMIT 1',
+      args: [calId, actor.id],
+    });
+    if (existing.rows.length === 0) {
+      return jsonResponse({ error: 'Calendar not found or not owned by you.' }, 404);
+    }
+
+    await db.execute({
+      sql: 'DELETE FROM calendar_shares WHERE calendar_id = ?',
+      args: [calId],
+    });
+    await db.execute({
+      sql: 'DELETE FROM calendars WHERE id = ? AND owner_id = ?',
+      args: [calId, actor.id],
+    });
+    return jsonResponse({ ok: true, deletedCalendarId: calId });
+  }
+
   // Get shares for a calendar
   if (
     url.pathname.startsWith('/api/calendars/') &&
