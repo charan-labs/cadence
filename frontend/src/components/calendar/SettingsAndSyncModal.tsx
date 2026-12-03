@@ -18,6 +18,7 @@ interface SettingsAndSyncModalProps {
   token: string;
   onClose: () => void;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  onResetPreferences: () => Promise<void>;
   onImportIcsSuccess: () => void;
   onGoogleSyncChange: () => void;
 }
@@ -29,6 +30,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
   token,
   onClose,
   onUpdatePreferences,
+  onResetPreferences,
   onImportIcsSuccess,
   onGoogleSyncChange,
 }) => {
@@ -357,6 +359,19 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                   className="h-4 w-4 accent-[#E85D3F]"
                 />
               </label>
+
+              <div className="pt-2 text-right">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onResetPreferences();
+                    setSyncMessage('Preferences reset to default.');
+                  }}
+                  className="rounded-xl border border-[#F3D2C9] px-3 py-1.5 text-xs font-semibold text-[#B83B20] hover:bg-[#FCEEE9]"
+                >
+                  Reset to Default
+                </button>
+              </div>
             </div>
           </div>
         )}

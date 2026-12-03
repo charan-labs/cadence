@@ -1,5 +1,6 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
+import { recordAuditLog } from '../audit';
 import { hasPermission, type AuthenticatedUser } from '../rbac';
 
 const VALID_CATEGORIES = new Set([
@@ -140,6 +141,9 @@ function mapEventRow(
     recurrenceInterval: Number(r.recurrence_interval ?? 1),
     reminders: parseJsonArray<number>(r.reminders_json, [10]),
     googleEventId: String(r.google_event_id ?? ''),
+    status: String(r.status ?? 'upcoming'),
+    department: String(r.department ?? 'General'),
+    organizerName: String(r.organizer_name ?? ''),
     participants: participantsMap.get(id) ?? [],
     createdBy: String(r.created_by),
     createdAt: String(r.created_at),
@@ -158,9 +162,12 @@ export async function handleEventsRoutes(
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
-    const res = await db.execute(
-      'SELECT * FROM calendar_events ORDER BY event_date ASC, start_time ASC'
-    );
+    const res = await db.execute(`
+      SELECT e.*, COALESCE(u.full_name, 'System') AS organizer_name
+      FROM calendar_events e
+      LEFT JOIN users u ON u.id = e.created_by
+      ORDER BY e.event_date ASC, e.start_time ASC
+    `);
 
     const lines = [
       'BEGIN:VCALENDAR',
@@ -334,9 +341,12 @@ export async function handleEventsRoutes(
       );
     }
 
-    const res = await db.execute(
-      'SELECT * FROM calendar_events ORDER BY event_date ASC, start_time ASC'
-    );
+    const res = await db.execute(`
+      SELECT e.*, COALESCE(u.full_name, 'System') AS organizer_name
+      FROM calendar_events e
+      LEFT JOIN users u ON u.id = e.created_by
+      ORDER BY e.event_date ASC, e.start_time ASC
+    `);
     const ids = res.rows.map((r) => String(r.id));
     const participantsMap = await getParticipantsMap(ids);
 
@@ -372,6 +382,8 @@ export async function handleEventsRoutes(
       recurrenceInterval?: number;
       reminders?: number[];
       participantEmails?: string[];
+      status?: string;
+      department?: string;
     };
 
     const title = body.title?.trim() ?? '';
@@ -388,6 +400,8 @@ export async function handleEventsRoutes(
     const recurrenceInterval = Math.max(1, body.recurrenceInterval ?? 1);
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
     const reminders = Array.isArray(body.reminders) ? body.reminders : [10];
+    const status = body.status?.trim().toLowerCase() || 'upcoming';
+    const department = body.department?.trim() || 'General';
 
     if (title.length < 2) {
       return jsonResponse(
@@ -424,8 +438,8 @@ export async function handleEventsRoutes(
           id, calendar_id, title, description, category, event_type,
           event_date, start_time, end_time, is_all_day, color, location,
           attachments_json, recurrence_rule, recurrence_interval, reminders_json,
-          created_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          status, department, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       args: [
         id,
@@ -444,10 +458,30 @@ export async function handleEventsRoutes(
         recurrenceRule,
         recurrenceInterval,
         JSON.stringify(reminders),
+        status,
+        department,
         actor.id,
         now,
         now,
       ],
+    });
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      actionType: 'event:create',
+      targetType: 'event',
+      targetId: id,
+      targetLabel: title,
+      updatedValues: {
+        category,
+        eventDate,
+        startTime,
+        endTime,
+        status,
+        department,
+      },
     });
 
     const participantEmails = Array.isArray(body.participantEmails)
@@ -488,6 +522,9 @@ export async function handleEventsRoutes(
           recurrenceInterval,
           reminders,
           googleEventId: '',
+          status,
+          department,
+          organizerName: actor.fullName,
           participants,
           createdBy: actor.id,
           createdAt: now,
@@ -633,6 +670,8 @@ export async function handleEventsRoutes(
       recurrenceInterval?: number;
       reminders?: number[];
       participantEmails?: string[];
+      status?: string;
+      department?: string;
     };
 
     const title = body.title?.trim() ?? String(existing.title);
@@ -675,6 +714,10 @@ export async function handleEventsRoutes(
     const remindersJson = body.reminders
       ? JSON.stringify(body.reminders)
       : String(existing.reminders_json ?? '[10]');
+    const status =
+      body.status?.trim().toLowerCase() ?? String(existing.status ?? 'upcoming');
+    const department =
+      body.department?.trim() ?? String(existing.department ?? 'General');
 
     const now = new Date().toISOString();
     await db.execute({
@@ -683,7 +726,8 @@ export async function handleEventsRoutes(
         SET title = ?, description = ?, category = ?, event_type = ?,
             event_date = ?, start_time = ?, end_time = ?, is_all_day = ?,
             color = ?, location = ?, attachments_json = ?,
-            recurrence_rule = ?, recurrence_interval = ?, reminders_json = ?, updated_at = ?
+            recurrence_rule = ?, recurrence_interval = ?, reminders_json = ?,
+            status = ?, department = ?, updated_at = ?
         WHERE id = ?
       `,
       args: [
@@ -701,9 +745,35 @@ export async function handleEventsRoutes(
         recurrenceRule,
         recurrenceInterval,
         remindersJson,
+        status,
+        department,
         now,
         eventId,
       ],
+    });
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      actionType: 'event:update',
+      targetType: 'event',
+      targetId: eventId,
+      targetLabel: title,
+      previousValues: {
+        title: String(existing.title),
+        eventDate: String(existing.event_date),
+        startTime: String(existing.start_time),
+        endTime: String(existing.end_time),
+        status: String(existing.status ?? 'upcoming'),
+      },
+      updatedValues: {
+        title,
+        eventDate,
+        startTime,
+        endTime,
+        status,
+      },
     });
 
     if (Array.isArray(body.participantEmails)) {
@@ -752,6 +822,12 @@ export async function handleEventsRoutes(
     }
 
     const eventId = url.pathname.slice('/api/events/'.length).trim();
+    const existingRes = await db.execute({
+      sql: 'SELECT title, category, event_date FROM calendar_events WHERE id = ? LIMIT 1',
+      args: [eventId],
+    });
+    const existing = existingRes.rows[0];
+
     await db.execute({
       sql: 'DELETE FROM event_participants WHERE event_id = ?',
       args: [eventId],
@@ -760,6 +836,23 @@ export async function handleEventsRoutes(
       sql: 'DELETE FROM calendar_events WHERE id = ?',
       args: [eventId],
     });
+
+    if (existing) {
+      await recordAuditLog({
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        actionType: 'event:delete',
+        targetType: 'event',
+        targetId: eventId,
+        targetLabel: String(existing.title),
+        previousValues: {
+          title: String(existing.title),
+          category: String(existing.category),
+          eventDate: String(existing.event_date),
+        },
+      });
+    }
 
     return jsonResponse({ ok: true, deletedEventId: eventId });
   }

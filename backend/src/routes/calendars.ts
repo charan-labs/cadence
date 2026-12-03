@@ -1,5 +1,6 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
+import { recordAuditLog } from '../audit';
 import type { AuthenticatedUser } from '../rbac';
 
 const DEFAULT_CALENDAR_SEED = [
@@ -131,6 +132,17 @@ export async function handleCalendarsRoutes(
       args: [id, actor.id, name, category, color, groupType, now],
     });
 
+    await recordAuditLog({
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      actionType: 'calendar:create',
+      targetType: 'calendar',
+      targetId: id,
+      targetLabel: name,
+      updatedValues: { category, color, groupType },
+    });
+
     return jsonResponse(
       {
         calendar: {
@@ -203,12 +215,13 @@ export async function handleCalendarsRoutes(
   ) {
     const calId = url.pathname.slice('/api/calendars/'.length).trim();
     const existing = await db.execute({
-      sql: 'SELECT id FROM calendars WHERE id = ? AND owner_id = ? LIMIT 1',
+      sql: 'SELECT id, name FROM calendars WHERE id = ? AND owner_id = ? LIMIT 1',
       args: [calId, actor.id],
     });
     if (existing.rows.length === 0) {
       return jsonResponse({ error: 'Calendar not found or not owned by you.' }, 404);
     }
+    const calName = String(existing.rows[0].name);
 
     await db.execute({
       sql: 'DELETE FROM calendar_shares WHERE calendar_id = ?',
@@ -218,6 +231,18 @@ export async function handleCalendarsRoutes(
       sql: 'DELETE FROM calendars WHERE id = ? AND owner_id = ?',
       args: [calId, actor.id],
     });
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      actionType: 'calendar:delete',
+      targetType: 'calendar',
+      targetId: calId,
+      targetLabel: calName,
+      previousValues: { name: calName },
+    });
+
     return jsonResponse({ ok: true, deletedCalendarId: calId });
   }
 

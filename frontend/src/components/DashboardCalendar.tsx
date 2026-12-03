@@ -10,17 +10,21 @@ import {
   AlertTriangle,
   CheckSquare,
   Globe,
+  Filter,
 } from 'lucide-react';
-import type {
-  CalendarSource,
-  DashboardEvent,
-  DashboardEventCategory,
-  EventAttachment,
-  EventType,
-  GoogleIntegration,
-  RecurrenceRule,
-  TaskItem,
-  UserPreferences,
+import {
+  EMPTY_FILTERS,
+  type CalendarFiltersState,
+  type CalendarSource,
+  type DashboardEvent,
+  type DashboardEventCategory,
+  type EventAttachment,
+  type EventType,
+  type GoogleIntegration,
+  type RecurrenceRule,
+  type SavedFilterPreset,
+  type TaskItem,
+  type UserPreferences,
 } from '../types/dashboard';
 import {
   TIMEZONES,
@@ -42,6 +46,7 @@ import { NotificationsPanel } from './calendar/NotificationsPanel';
 import { ShareCalendarModal } from './calendar/ShareCalendarModal';
 import { TasksPanel } from './calendar/TasksPanel';
 import { SettingsAndSyncModal } from './calendar/SettingsAndSyncModal';
+import { AdvancedFiltersBar } from './calendar/AdvancedFiltersBar';
 import { CustomDatePicker, CustomSelect } from './ui/CustomPickers';
 import { ConfirmDeleteModal } from './ui/ConfirmDeleteModal';
 
@@ -58,6 +63,7 @@ interface DashboardCalendarProps {
   tasks: TaskItem[];
   preferences: UserPreferences;
   googleIntegration: GoogleIntegration;
+  savedPresets: SavedFilterPreset[];
   userEmail: string;
   token: string;
   canCreate: boolean;
@@ -117,6 +123,9 @@ interface DashboardCalendarProps {
   onToggleTask: (task: TaskItem) => Promise<void>;
   onDeleteTask: (id: string) => Promise<void>;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  onResetPreferences: () => Promise<void>;
+  onSaveFilterPreset: (name: string, filter: CalendarFiltersState) => Promise<void>;
+  onDeleteFilterPreset: (id: string) => Promise<void>;
   onRefreshAll: () => void;
 }
 
@@ -147,6 +156,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   tasks,
   preferences,
   googleIntegration,
+  savedPresets,
   userEmail,
   token,
   canCreate,
@@ -165,6 +175,9 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   onToggleTask,
   onDeleteTask,
   onUpdatePreferences,
+  onResetPreferences,
+  onSaveFilterPreset,
+  onDeleteFilterPreset,
   onRefreshAll,
 }) => {
   const today = INITIAL_TODAY;
@@ -181,6 +194,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState<CalendarFiltersState>(EMPTY_FILTERS);
   const [shareCal, setShareCal] = useState<CalendarSource | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [undoAction, setUndoAction] = useState<UndoAction | null>(null);
@@ -243,6 +258,42 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         if (me?.status === 'declined') return false;
       }
 
+      if (filters.dateFrom && evt.eventDate < filters.dateFrom) return false;
+      if (filters.dateTo && evt.eventDate > filters.dateTo) return false;
+      if (filters.category && evt.category !== filters.category) return false;
+      if (filters.status && (evt.status || 'upcoming') !== filters.status)
+        return false;
+      if (filters.calendarId && evt.calendarId !== filters.calendarId)
+        return false;
+      if (filters.color) {
+        const effColor = evt.color || cal?.color || '#E85D3F';
+        if (effColor.toLowerCase() !== filters.color.toLowerCase()) return false;
+      }
+      if (
+        filters.organizer &&
+        !(evt.organizerName || '')
+          .toLowerCase()
+          .includes(filters.organizer.toLowerCase())
+      ) {
+        return false;
+      }
+      if (
+        filters.participant &&
+        !evt.participants.some((p) =>
+          p.email.toLowerCase().includes(filters.participant.toLowerCase())
+        )
+      ) {
+        return false;
+      }
+      if (
+        filters.department &&
+        !(evt.department || 'General')
+          .toLowerCase()
+          .includes(filters.department.toLowerCase())
+      ) {
+        return false;
+      }
+
       if (!q) return true;
       return (
         evt.title.toLowerCase().includes(q) ||
@@ -257,6 +308,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
     preferences.showDeclined,
     userEmail,
     searchQuery,
+    filters,
   ]);
 
   const getEventColor = (evt: DashboardEvent) =>
@@ -813,6 +865,20 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
 
           <button
             type="button"
+            onClick={() => setFiltersOpen((p) => !p)}
+            className={`rounded-xl border p-2 transition-colors ${
+              filtersOpen
+                ? 'border-[#E85D3F] bg-[#E85D3F] text-white'
+                : 'border-current/15 text-[#8C8275] hover:text-[#E85D3F]'
+            }`}
+            aria-label="Toggle advanced filters"
+            title="Advanced Filters"
+          >
+            <Filter className="h-4 w-4" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setSettingsOpen(true)}
             className="rounded-xl border border-current/15 p-2 text-[#8C8275] hover:text-[#E85D3F]"
             aria-label="Calendar settings and Google sync"
@@ -838,6 +904,20 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Advanced Filters Bar */}
+      <AdvancedFiltersBar
+        isOpen={filtersOpen}
+        filters={filters}
+        calendars={calendars}
+        savedPresets={savedPresets}
+        isDark={isDark}
+        onChangeFilters={setFilters}
+        onClearAll={() => setFilters(EMPTY_FILTERS)}
+        onSavePreset={(name) => onSaveFilterPreset(name, filters)}
+        onDeletePreset={onDeleteFilterPreset}
+        onClose={() => setFiltersOpen(false)}
+      />
 
       {/* Conflict Warning or Undo Toast */}
       {conflictWarning && (
@@ -1208,6 +1288,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         token={token}
         onClose={() => setSettingsOpen(false)}
         onUpdatePreferences={onUpdatePreferences}
+        onResetPreferences={onResetPreferences}
         onImportIcsSuccess={onRefreshAll}
         onGoogleSyncChange={onRefreshAll}
       />

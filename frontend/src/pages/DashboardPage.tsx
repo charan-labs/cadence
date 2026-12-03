@@ -9,9 +9,12 @@ import {
   Users,
   AlertCircle,
   Loader2,
+  History,
+  UserCheck,
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type {
+  CalendarFiltersState,
   CalendarSource,
   DashboardAnalytics,
   DashboardEvent,
@@ -19,6 +22,7 @@ import type {
   ManagedUser,
   PermissionDefinition,
   RoleDefinition,
+  SavedFilterPreset,
   TaskItem,
   UserPreferences,
 } from '../types/dashboard';
@@ -26,6 +30,8 @@ import { DashboardCalendar } from '../components/DashboardCalendar';
 import { UserManagementPanel } from '../components/UserManagementPanel';
 import { PermissionsPanel } from '../components/PermissionsPanel';
 import { AnalyticsPanel } from '../components/calendar/AnalyticsPanel';
+import { ActivityLogsPanel } from '../components/ActivityLogsPanel';
+import { PeopleSchedulesPanel } from '../components/PeopleSchedulesPanel';
 
 interface DashboardPageProps {
   user: AuthUser;
@@ -34,7 +40,13 @@ interface DashboardPageProps {
   onLogout: () => void;
 }
 
-type DashboardTab = 'calendar' | 'analytics' | 'users' | 'permissions';
+type DashboardTab =
+  | 'calendar'
+  | 'people'
+  | 'analytics'
+  | 'logs'
+  | 'users'
+  | 'permissions';
 
 const DEFAULT_PREFS: UserPreferences = {
   theme: 'light',
@@ -72,11 +84,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const canManagePermissions =
     user.role === 'Developer' &&
     user.permissions.includes('permissions:manage:all');
+  const canReadLogs =
+    user.permissions.includes('logs:read:all') ||
+    user.permissions.includes('logs:read:admin');
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('calendar');
   const [events, setEvents] = useState<DashboardEvent[]>([]);
   const [calendars, setCalendars] = useState<CalendarSource[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>([]);
   const [preferences, setPreferences] =
     useState<UserPreferences>(DEFAULT_PREFS);
   const [googleIntegration, setGoogleIntegration] =
@@ -113,6 +129,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             if (r.ok && !cancelled) {
               const d = (await r.json()) as { tasks: TaskItem[] };
               setTasks(d.tasks);
+            }
+          }),
+          fetch('/api/filters', { headers: authHeaders }).then(async (r) => {
+            if (r.ok && !cancelled) {
+              const d = (await r.json()) as { filters: SavedFilterPreset[] };
+              setSavedPresets(d.filters);
             }
           }),
           fetch('/api/preferences', { headers: authHeaders }).then(async (r) => {
@@ -381,6 +403,37 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
+  const handleResetPreferences = async () => {
+    const res = await fetch('/api/preferences/reset', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    const data = (await res.json()) as { preferences?: UserPreferences };
+    if (res.ok && data.preferences) {
+      setPreferences(data.preferences);
+    }
+  };
+
+  const handleSaveFilterPreset = async (
+    name: string,
+    filter: CalendarFiltersState
+  ) => {
+    const res = await fetch('/api/filters', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ name, filter }),
+    });
+    const data = (await res.json()) as { savedFilter?: SavedFilterPreset };
+    if (res.ok && data.savedFilter) {
+      setSavedPresets((prev) => [data.savedFilter!, ...prev]);
+    }
+  };
+
+  const handleDeleteFilterPreset = async (id: string) => {
+    await fetch(`/api/filters/${id}`, { method: 'DELETE', headers: authHeaders });
+    setSavedPresets((prev) => prev.filter((p) => p.id !== id));
+  };
+
   const handleChangeRole = async (userId: string, roleName: string) => {
     setError(null);
     const res = await fetch(`/api/users/${userId}/role`, {
@@ -508,6 +561,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveTab('people')}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+              activeTab === 'people'
+                ? 'bg-[#E85D3F] text-white shadow-xs'
+                : 'border border-current/15 hover:text-[#E85D3F]'
+            }`}
+          >
+            <UserCheck className="h-4 w-4" />
+            People &amp; Schedules
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveTab('analytics')}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
               activeTab === 'analytics'
@@ -518,6 +584,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <BarChart3 className="h-4 w-4" />
             Analytics
           </button>
+
+          {canReadLogs && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('logs')}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+                activeTab === 'logs'
+                  ? 'bg-[#E85D3F] text-white shadow-xs'
+                  : 'border border-current/15 hover:text-[#E85D3F]'
+              }`}
+            >
+              <History className="h-4 w-4" />
+              Activity Logs
+            </button>
+          )}
 
           {canReadUsers && (
             <button
@@ -573,6 +654,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 tasks={tasks}
                 preferences={preferences}
                 googleIntegration={googleIntegration}
+                savedPresets={savedPresets}
                 userEmail={user.email}
                 token={token}
                 canCreate={user.permissions.includes('events:create')}
@@ -591,8 +673,22 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 onToggleTask={handleToggleTask}
                 onDeleteTask={handleDeleteTask}
                 onUpdatePreferences={handleUpdatePreferences}
+                onResetPreferences={handleResetPreferences}
+                onSaveFilterPreset={handleSaveFilterPreset}
+                onDeleteFilterPreset={handleDeleteFilterPreset}
                 onRefreshAll={() => setRefreshTick((t) => t + 1)}
               />
+            )}
+
+            {activeTab === 'people' && (
+              <PeopleSchedulesPanel
+                token={token}
+                onReturnToFullCalendar={() => setActiveTab('calendar')}
+              />
+            )}
+
+            {activeTab === 'logs' && canReadLogs && (
+              <ActivityLogsPanel token={token} />
             )}
 
             {activeTab === 'analytics' && (

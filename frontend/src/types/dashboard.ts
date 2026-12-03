@@ -50,10 +50,100 @@ export interface DashboardEvent {
   recurrenceInterval: number;
   reminders: number[];
   googleEventId: string;
+  status: 'upcoming' | 'completed' | 'cancelled';
+  department: string;
+  organizerName: string;
   participants: EventParticipant[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ActivityLogEntry {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  actionType: string;
+  targetType: string;
+  targetId: string;
+  targetLabel: string;
+  previousValues: Record<string, unknown>;
+  updatedValues: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CalendarFiltersState {
+  dateFrom: string;
+  dateTo: string;
+  category: string;
+  color: string;
+  status: string;
+  calendarId: string;
+  organizer: string;
+  participant: string;
+  department: string;
+}
+
+export const EMPTY_FILTERS: CalendarFiltersState = {
+  dateFrom: '',
+  dateTo: '',
+  category: '',
+  color: '',
+  status: '',
+  calendarId: '',
+  organizer: '',
+  participant: '',
+  department: '',
+};
+
+export interface SavedFilterPreset {
+  id: string;
+  name: string;
+  filter: Partial<CalendarFiltersState>;
+  createdAt: string;
+}
+
+export interface PersonDirectoryItem {
+  id: string;
+  fullName: string;
+  username: string | null;
+  email: string;
+  department: string;
+  role: string;
+}
+
+export interface PersonSchedule {
+  person: {
+    id: string;
+    fullName: string;
+    email: string;
+    role: string;
+    department: string;
+  };
+  organizedEvents: Array<{
+    id: string;
+    title: string;
+    category: string;
+    status: string;
+    eventDate: string;
+    startTime: string;
+    endTime: string;
+    isAllDay: boolean;
+    location: string;
+  }>;
+  participatingEvents: Array<{
+    id: string;
+    title: string;
+    category: string;
+    status: string;
+    eventDate: string;
+    startTime: string;
+    endTime: string;
+    isAllDay: boolean;
+    location: string;
+    rsvpStatus: string;
+  }>;
 }
 
 export interface CalendarSource {

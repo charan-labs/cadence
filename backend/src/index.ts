@@ -10,6 +10,8 @@ import { handleCalendarsRoutes } from './routes/calendars';
 import { handleEventsRoutes } from './routes/events';
 import { handleTasksAndPrefsRoutes } from './routes/tasksAndPrefs';
 import { handleGoogleSyncRoutes } from './routes/googleSync';
+import { handleAuditAndPeopleRoutes } from './routes/auditAndPeople';
+import { recordAuditLog } from './audit';
 
 const PORT = Number(Bun.env.PORT ?? 3001);
 
@@ -136,6 +138,17 @@ const server = Bun.serve({
         if (!user) {
           return jsonResponse({ error: 'Account creation failed.' }, 500);
         }
+
+        await recordAuditLog({
+          actorId: user.id,
+          actorName: user.fullName,
+          actorRole: user.role,
+          actionType: 'user:register',
+          targetType: 'user',
+          targetId: user.id,
+          targetLabel: `${user.fullName} (${user.email})`,
+          updatedValues: { role: user.role, email: user.email },
+        });
 
         const token = await signToken({
           sub: user.id,
@@ -339,6 +352,21 @@ const server = Bun.serve({
         args: [String(roleRow.id), targetId],
       });
       const updated = await getUserWithPermissionsById(targetId);
+
+      if (updated) {
+        await recordAuditLog({
+          actorId: actor.id,
+          actorName: actor.fullName,
+          actorRole: actor.role,
+          actionType: 'user:role_change',
+          targetType: 'user',
+          targetId,
+          targetLabel: `${updated.fullName} (${updated.email})`,
+          previousValues: { role: target.roleName },
+          updatedValues: { role: updated.role },
+        });
+      }
+
       return jsonResponse({ user: updated });
     }
 
@@ -388,7 +416,24 @@ const server = Bun.serve({
         );
       }
 
+      const targetUser = await getUserWithPermissionsById(targetId);
       await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [targetId] });
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        actionType: 'user:delete',
+        targetType: 'user',
+        targetId,
+        targetLabel: targetUser
+          ? `${targetUser.fullName} (${targetUser.email})`
+          : targetId,
+        previousValues: targetUser
+          ? { role: targetUser.role, email: targetUser.email }
+          : { role: target.roleName },
+      });
+
       return jsonResponse({ ok: true, deletedUserId: targetId });
     }
 
@@ -478,6 +523,12 @@ const server = Bun.serve({
       const allowedSet = new Set(validPermsRes.rows.map((r) => String(r.id)));
       const filteredIds = requestedIds.filter((id) => allowedSet.has(id));
 
+      const prevRp = await db.execute({
+        sql: 'SELECT p.key FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ?',
+        args: [roleId],
+      });
+      const prevKeys = prevRp.rows.map((r) => String(r.key));
+
       await db.execute({ sql: 'DELETE FROM role_permissions WHERE role_id = ?', args: [roleId] });
       for (const permId of filteredIds) {
         await db.execute({
@@ -485,6 +536,24 @@ const server = Bun.serve({
           args: [roleId, permId],
         });
       }
+
+      const nextRp = await db.execute({
+        sql: 'SELECT p.key FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id WHERE rp.role_id = ?',
+        args: [roleId],
+      });
+      const nextKeys = nextRp.rows.map((r) => String(r.key));
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        actionType: 'permissions:update',
+        targetType: 'role',
+        targetId: roleId,
+        targetLabel: String(roleRow.name),
+        previousValues: { permissions: prevKeys },
+        updatedValues: { permissions: nextKeys },
+      });
 
       return jsonResponse({ ok: true, roleId, permissionIds: filteredIds });
     }
@@ -506,6 +575,9 @@ const server = Bun.serve({
 
     const gRes = await handleGoogleSyncRoutes(req, url, actor);
     if (gRes) return gRes;
+
+    const apRes = await handleAuditAndPeopleRoutes(req, url, actor);
+    if (apRes) return apRes;
 
     return jsonResponse({ error: 'Not found' }, 404);
   },
