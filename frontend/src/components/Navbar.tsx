@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Menu, X, ArrowUpRight, LogOut, User } from 'lucide-react';
+import { Menu, X, ArrowUpRight, LogOut, User, LayoutDashboard } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 
 interface NavbarProps {
   user: AuthUser | null;
   onLoginClick: () => void;
   onRegisterClick: () => void;
+  onDashboardClick: () => void;
   onLogout: () => void;
 }
 
@@ -13,6 +14,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   user,
   onLoginClick,
   onRegisterClick,
+  onDashboardClick,
   onLogout,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -72,9 +74,20 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="hidden items-center gap-2.5 md:flex">
           {user ? (
             <>
+              <button
+                type="button"
+                onClick={onDashboardClick}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#171412] px-3.5 py-2 text-xs font-semibold text-[#FFFDF9] shadow-sm transition-colors hover:bg-[#2C2622]"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5 text-[#E85D3F]" />
+                Dashboard
+              </button>
               <div className="inline-flex items-center gap-2 rounded-xl border border-[#E4DDD0] bg-[#FFFDF9] px-3 py-1.5 text-xs font-semibold text-[#171412]">
                 <User className="h-3.5 w-3.5 text-[#E85D3F]" />
                 <span>{user.fullName}</span>
+                <span className="rounded-full bg-[#FCEEE9] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B83B20]">
+                  {user.role}
+                </span>
               </div>
               <button
                 type="button"
@@ -136,6 +149,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="mt-4 flex flex-col gap-2.5 border-t border-[#E4DDD0] pt-4">
             {user ? (
               <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onDashboardClick();
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#171412] px-4 py-2.5 text-sm font-semibold text-[#FFFDF9]"
+                >
+                  <LayoutDashboard className="h-4 w-4 text-[#E85D3F]" />
+                  Open Dashboard
+                </button>
                 <div className="flex items-center gap-2 rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-2.5 text-sm font-semibold text-[#171412]">
                   <User className="h-4 w-4 text-[#E85D3F]" />
                   <span>{user.fullName}</span>

@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun --watch src/index.ts",
-    "start": "bun src/index.ts"
+    "start": "bun src/index.ts",
+    "seed": "bun run src/seed.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.15.15",

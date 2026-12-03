@@ -5,6 +5,7 @@ export interface TokenPayload {
   sub: string;
   email: string;
   name: string;
+  roleId: string;
   exp: number;
 }
 

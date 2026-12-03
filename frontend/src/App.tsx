@@ -9,9 +9,10 @@ import { CallToAction } from './components/CallToAction';
 import { Footer } from './components/Footer';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
+import { DashboardPage } from './pages/DashboardPage';
 import type { AuthUser } from './types/auth';
 
-type RoutePath = '/' | '/login' | '/register';
+type RoutePath = '/' | '/login' | '/register' | '/dashboard';
 
 const TOKEN_STORAGE_KEY = 'cadence_auth_token';
 
@@ -19,12 +20,16 @@ function getRouteFromLocation(): RoutePath {
   const path = window.location.pathname;
   if (path === '/login') return '/login';
   if (path === '/register') return '/register';
+  if (path === '/dashboard') return '/dashboard';
   return '/';
 }
 
 export function App() {
   const [route, setRoute] = useState<RoutePath>(getRouteFromLocation);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [token, setToken] = useState<string | null>(() =>
+    localStorage.getItem(TOKEN_STORAGE_KEY)
+  );
 
   const navigate = (to: RoutePath) => {
     if (window.location.pathname !== to) {
@@ -41,15 +46,16 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (!token) return;
+    const savedToken = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!savedToken) return;
 
     fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${savedToken}` },
     })
       .then(async (res) => {
         if (!res.ok) {
           localStorage.removeItem(TOKEN_STORAGE_KEY);
+          setToken(null);
           return;
         }
         const data = (await res.json()) as { user?: AuthUser };
@@ -62,15 +68,18 @@ export function App() {
       });
   }, []);
 
-  const handleAuthSuccess = (authedUser: AuthUser, token: string) => {
-    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  const handleAuthSuccess = (authedUser: AuthUser, newToken: string) => {
+    localStorage.setItem(TOKEN_STORAGE_KEY, newToken);
+    setToken(newToken);
     setUser(authedUser);
-    navigate('/');
+    navigate('/dashboard');
   };
 
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
+    setToken(null);
     setUser(null);
+    navigate('/');
   };
 
   if (route === '/login') {
@@ -93,12 +102,33 @@ export function App() {
     );
   }
 
+  if (route === '/dashboard') {
+    if (!user || !token) {
+      return (
+        <LoginPage
+          onBackHome={() => navigate('/')}
+          onSwitchToRegister={() => navigate('/register')}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      );
+    }
+    return (
+      <DashboardPage
+        user={user}
+        token={token}
+        onBackHome={() => navigate('/')}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
       <Navbar
         user={user}
         onLoginClick={() => navigate('/login')}
         onRegisterClick={() => navigate('/register')}
+        onDashboardClick={() => navigate('/dashboard')}
         onLogout={handleLogout}
       />
 
