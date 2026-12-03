@@ -21,6 +21,7 @@ import {
   formatYMD,
   getMonthGridDays,
 } from '../../utils/calendarUtils';
+import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 
 interface CalendarSidebarProps {
   selectedDate: Date;
@@ -84,6 +85,8 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const [otherOpen, setOtherOpen] = useState(true);
   const [sharedOpen, setSharedOpen] = useState(true);
   const [colorPickerId, setColorPickerId] = useState<string | null>(null);
+  const [confirmDeleteCal, setConfirmDeleteCal] =
+    useState<CalendarSource | null>(null);
 
   // Add calendar inline form
   const [addCalOpen, setAddCalOpen] = useState(false);
@@ -215,7 +218,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                   type="button"
                   onClick={() => {
                     setColorPickerId(null);
-                    void onDeleteCalendar(cal.id);
+                    setConfirmDeleteCal(cal);
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#B83B20] transition-colors hover:bg-[#FCEEE9]"
                 >
@@ -461,6 +464,24 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           </>
         )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={confirmDeleteCal !== null}
+        title="Delete Calendar?"
+        description={
+          confirmDeleteCal
+            ? `Are you sure you want to delete "${confirmDeleteCal.name}"? This will also remove any sharing settings for this calendar.`
+            : ''
+        }
+        confirmLabel="Delete Calendar"
+        isDark={isDark}
+        onCancel={() => setConfirmDeleteCal(null)}
+        onConfirm={() => {
+          const target = confirmDeleteCal;
+          setConfirmDeleteCal(null);
+          if (target) void onDeleteCalendar(target.id);
+        }}
+      />
     </aside>
   );
 };

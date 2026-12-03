@@ -21,6 +21,8 @@ const PERMISSIONS = [
   { id: 'perm_events_create', key: 'events:create', description: 'Create new calendar events' },
   { id: 'perm_events_update', key: 'events:update', description: 'Edit and update calendar events' },
   { id: 'perm_events_delete', key: 'events:delete', description: 'Delete calendar events' },
+  { id: 'perm_logs_read_all', key: 'logs:read:all', description: 'View complete system activity logs' },
+  { id: 'perm_logs_read_admin', key: 'logs:read:admin', description: 'View administrative & event activity logs' },
 ];
 
 const ROLE_PERMISSION_MAP: Record<string, string[]> = {
@@ -29,6 +31,7 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'perm_users_read_admins',
     'perm_users_promote_admin',
     'perm_users_delete_admin',
+    'perm_logs_read_admin',
     'perm_events_read',
     'perm_events_create',
     'perm_events_update',

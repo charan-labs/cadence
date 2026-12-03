@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, Share2, Trash2, UserPlus } from 'lucide-react';
 import type { CalendarShare, CalendarSource } from '../../types/dashboard';
+import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 
 interface ShareCalendarModalProps {
   calendar: CalendarSource | null;
@@ -19,6 +20,8 @@ export const ShareCalendarModal: React.FC<ShareCalendarModalProps> = ({
     useState<CalendarShare['permissionLevel']>('view_details');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [confirmRemoveShare, setConfirmRemoveShare] =
+    useState<CalendarShare | null>(null);
 
   useEffect(() => {
     if (!calendar) return;
@@ -163,7 +166,7 @@ export const ShareCalendarModal: React.FC<ShareCalendarModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleRemoveShare(s.id)}
+                  onClick={() => setConfirmRemoveShare(s)}
                   className="rounded p-1 text-[#B83B20] hover:bg-[#FCEEE9]"
                   aria-label="Remove access"
                 >
@@ -174,6 +177,23 @@ export const ShareCalendarModal: React.FC<ShareCalendarModalProps> = ({
           )}
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={confirmRemoveShare !== null}
+        title="Remove Calendar Access?"
+        description={
+          confirmRemoveShare
+            ? `Are you sure you want to remove ${confirmRemoveShare.fullName} (${confirmRemoveShare.email}) from "${calendar.name}"?`
+            : ''
+        }
+        confirmLabel="Remove Access"
+        onCancel={() => setConfirmRemoveShare(null)}
+        onConfirm={() => {
+          const target = confirmRemoveShare;
+          setConfirmRemoveShare(null);
+          if (target) void handleRemoveShare(target.id);
+        }}
+      />
     </div>
   );
 };

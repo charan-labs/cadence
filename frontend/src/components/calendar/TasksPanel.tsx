@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, Plus, Trash2, X, CheckSquare, Clock } from 'lucide-react';
 import type { TaskItem } from '../../types/dashboard';
 import { CustomDatePicker, CustomTimePicker } from '../ui/CustomPickers';
+import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
 
 interface TasksPanelProps {
   isOpen: boolean;
@@ -33,6 +34,9 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({
   );
   const [dueTime, setDueTime] = useState('17:00');
   const [adding, setAdding] = useState(false);
+  const [confirmDeleteTask, setConfirmDeleteTask] = useState<TaskItem | null>(
+    null
+  );
 
   if (!isOpen) return null;
 
@@ -161,7 +165,7 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => onDeleteTask(task.id)}
+                onClick={() => setConfirmDeleteTask(task)}
                 className="rounded p-1 text-[#B83B20] hover:bg-[#FCEEE9]"
                 aria-label="Delete task"
               >
@@ -171,6 +175,24 @@ export const TasksPanel: React.FC<TasksPanelProps> = ({
           ))
         )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={confirmDeleteTask !== null}
+        title="Delete Task?"
+        description={
+          confirmDeleteTask
+            ? `Are you sure you want to delete "${confirmDeleteTask.title}"?`
+            : ''
+        }
+        confirmLabel="Delete Task"
+        isDark={isDark}
+        onCancel={() => setConfirmDeleteTask(null)}
+        onConfirm={() => {
+          const target = confirmDeleteTask;
+          setConfirmDeleteTask(null);
+          if (target) void onDeleteTask(target.id);
+        }}
+      />
     </aside>
   );
 };

@@ -452,7 +452,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             : 'border-[#E4DDD0] bg-[#F9F6F0]/90'
         }`}
       >
-        <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-16 max-w-360 items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -491,7 +491,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto max-w-360 px-4 py-6 sm:px-6 lg:px-8">
         <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-current/10 pb-4">
           <button
             type="button"

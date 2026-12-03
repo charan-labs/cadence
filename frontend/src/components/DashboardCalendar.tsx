@@ -43,6 +43,7 @@ import { ShareCalendarModal } from './calendar/ShareCalendarModal';
 import { TasksPanel } from './calendar/TasksPanel';
 import { SettingsAndSyncModal } from './calendar/SettingsAndSyncModal';
 import { CustomDatePicker, CustomSelect } from './ui/CustomPickers';
+import { ConfirmDeleteModal } from './ui/ConfirmDeleteModal';
 
 type CalendarView = 'day' | 'week' | 'month' | 'year' | 'schedule' | 'custom';
 
@@ -192,6 +193,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   const [selectedEvent, setSelectedEvent] = useState<DashboardEvent | null>(
     null
   );
+  const [confirmDeleteEvent, setConfirmDeleteEvent] =
+    useState<DashboardEvent | null>(null);
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<DashboardEvent | null>(null);
   const [draftDate, setDraftDate] = useState(todayYMD);
@@ -1166,11 +1169,11 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           setSelectedEvent(null);
           await onDuplicateEvent(id);
         }}
-        onDelete={async (id) => {
-          const evt = selectedEvent;
-          setSelectedEvent(null);
-          if (evt) await handleDeleteWithUndo(evt);
-          else await onDeleteEvent(id);
+        onDelete={() => {
+          if (selectedEvent) {
+            setConfirmDeleteEvent(selectedEvent);
+            setSelectedEvent(null);
+          }
         }}
         onRsvp={async (eventId, status) => {
           await onRsvpEvent(eventId, status);
@@ -1207,6 +1210,24 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         onUpdatePreferences={onUpdatePreferences}
         onImportIcsSuccess={onRefreshAll}
         onGoogleSyncChange={onRefreshAll}
+      />
+
+      <ConfirmDeleteModal
+        isOpen={confirmDeleteEvent !== null}
+        title="Delete Event?"
+        description={
+          confirmDeleteEvent
+            ? `Are you sure you want to delete "${confirmDeleteEvent.title}"?`
+            : ''
+        }
+        confirmLabel="Delete Event"
+        isDark={isDark}
+        onCancel={() => setConfirmDeleteEvent(null)}
+        onConfirm={() => {
+          const target = confirmDeleteEvent;
+          setConfirmDeleteEvent(null);
+          if (target) void handleDeleteWithUndo(target);
+        }}
       />
     </div>
   );

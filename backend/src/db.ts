@@ -79,6 +79,11 @@ export async function initDb(): Promise<void> {
       'ALTER TABLE users ADD COLUMN is_protected INTEGER NOT NULL DEFAULT 0'
     );
   }
+  if (!columns.has('department')) {
+    await db.execute(
+      "ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT 'General'"
+    );
+  }
 
   // Dynamic Calendars
   await db.execute(`
@@ -144,6 +149,8 @@ export async function initDb(): Promise<void> {
     ['recurrence_interval', 'ALTER TABLE calendar_events ADD COLUMN recurrence_interval INTEGER NOT NULL DEFAULT 1'],
     ['reminders_json', "ALTER TABLE calendar_events ADD COLUMN reminders_json TEXT NOT NULL DEFAULT '[10]'"],
     ['google_event_id', "ALTER TABLE calendar_events ADD COLUMN google_event_id TEXT NOT NULL DEFAULT ''"],
+    ['status', "ALTER TABLE calendar_events ADD COLUMN status TEXT NOT NULL DEFAULT 'upcoming'"],
+    ['department', "ALTER TABLE calendar_events ADD COLUMN department TEXT NOT NULL DEFAULT 'General'"],
   ];
   for (const [col, sql] of evtMigrations) {
     if (!evtCols.has(col)) {
@@ -210,6 +217,50 @@ export async function initDb(): Promise<void> {
       last_synced_at TEXT NOT NULL DEFAULT '',
       last_error TEXT NOT NULL DEFAULT ''
     )
+  `);
+
+  // Saved Filter Presets
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS saved_filters (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      filter_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  // Immutable Activity Logs & Audit History
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS activity_logs (
+      id TEXT PRIMARY KEY,
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action_type TEXT NOT NULL,
+      target_type TEXT NOT NULL,
+      target_id TEXT NOT NULL,
+      target_label TEXT NOT NULL,
+      previous_values TEXT NOT NULL DEFAULT '{}',
+      updated_values TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TRIGGER IF NOT EXISTS prevent_activity_log_update
+    BEFORE UPDATE ON activity_logs
+    BEGIN
+      SELECT RAISE(ABORT, 'Activity logs are immutable and cannot be edited');
+    END;
+  `);
+
+  await db.execute(`
+    CREATE TRIGGER IF NOT EXISTS prevent_activity_log_delete
+    BEFORE DELETE ON activity_logs
+    BEGIN
+      SELECT RAISE(ABORT, 'Activity logs are immutable and cannot be deleted');
+    END;
   `);
 
   // Database-level permanent protection triggers for protected Developer accounts

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Shield, Lock, Trash2, Users } from 'lucide-react';
 import type { ManagedUser } from '../types/dashboard';
 import { CustomSelect } from './ui/CustomPickers';
+import { ConfirmDeleteModal } from './ui/ConfirmDeleteModal';
 
 interface UserManagementPanelProps {
   users: ManagedUser[];
@@ -30,6 +31,8 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   onDeleteUser,
 }) => {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] =
+    useState<ManagedUser | null>(null);
 
   const assignableRoles = canPromoteSuperAdmin
     ? ['Super Admin', 'Admin', 'User']
@@ -151,7 +154,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() => handleDelete(u.id)}
+                          onClick={() => setConfirmDeleteUser(u)}
                           className="inline-flex items-center gap-1 rounded-lg border border-[#F3D2C9] px-2.5 py-1.5 text-xs font-medium text-[#B83B20] transition-colors hover:bg-[#FCEEE9] disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -168,6 +171,23 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           </table>
         </div>
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={confirmDeleteUser !== null}
+        title="Delete User Account?"
+        description={
+          confirmDeleteUser
+            ? `Are you sure you want to permanently delete "${confirmDeleteUser.fullName}" (${confirmDeleteUser.email})? This action cannot be undone.`
+            : ''
+        }
+        confirmLabel="Delete Account"
+        onCancel={() => setConfirmDeleteUser(null)}
+        onConfirm={() => {
+          const target = confirmDeleteUser;
+          setConfirmDeleteUser(null);
+          if (target) void handleDelete(target.id);
+        }}
+      />
     </div>
   );
 };
