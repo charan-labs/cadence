@@ -119,8 +119,8 @@ interface DashboardCalendarProps {
   onRefreshAll: () => void;
 }
 
-const HOURS = Array.from({ length: 18 }, (_, i) => i + 6);
-const GRID_START_MINUTES = 6 * 60;
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const GRID_START_MINUTES = 0;
 const WEEKDAYS_SHORT = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const MONTH_NAMES = [
   'January',
@@ -284,9 +284,16 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   };
 
   const handleToday = () => {
-    setCurrentDate(
-      new Date(today.getFullYear(), today.getMonth(), today.getDate())
-    );
+    const now = new Date();
+    setCurrentDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+    if (view === 'year' || view === 'month' || view === 'schedule') {
+      setView('day');
+    }
+  };
+
+  const handleJumpToDate = (date: Date) => {
+    setCurrentDate(new Date(date.getFullYear(), date.getMonth(), date.getDate()));
+    setView('day');
   };
 
   const headerTitle = useMemo(() => {
@@ -518,13 +525,18 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                 >
                   {WEEKDAYS_SHORT[col.getDay()]}
                 </div>
-                <div
-                  className={`mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full font-display text-sm font-bold ${
-                    isToday ? 'bg-[#E85D3F] text-white' : ''
+                <button
+                  type="button"
+                  onClick={() => handleJumpToDate(col)}
+                  className={`mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full font-display text-sm font-bold transition-colors ${
+                    isToday
+                      ? 'bg-[#E85D3F] text-white'
+                      : 'hover:bg-[#E85D3F]/15'
                   }`}
+                  title={`Open ${ymd}`}
                 >
                   {col.getDate()}
-                </div>
+                </button>
                 {(allDayEvents.length > 0 || dayTasks.length > 0) && (
                   <div className="mt-1.5 space-y-1">
                     {allDayEvents.map((evt) => (
@@ -574,7 +586,13 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                 className="pr-2 text-right font-mono text-[10px] text-[#8C8275]"
                 style={{ height: `${hourHeight}px` }}
               >
-                <span className="relative -top-2">{formatHourLabel(h)}</span>
+                <span
+                  className={
+                    h === 0 ? 'relative top-0.5' : 'relative -top-2'
+                  }
+                >
+                  {formatHourLabel(h)}
+                </span>
               </div>
             ))}
           </div>
@@ -727,7 +745,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           {/* Jump to any date */}
           <CustomDatePicker
             value={formatYMD(currentDate)}
-            onChange={(ymd) => setCurrentDate(parseYMD(ymd))}
+            onChange={(ymd) => handleJumpToDate(parseYMD(ymd))}
             isDark={isDark}
             className="w-34"
           />
@@ -866,6 +884,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {sidebarOpen && (
           <CalendarSidebar
+            key={`${currentDate.getFullYear()}-${currentDate.getMonth()}`}
             selectedDate={currentDate}
             todayYMD={todayYMD}
             weekStartsOn={preferences.weekStartsOn}
@@ -873,7 +892,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             canCreate={canCreate}
             showTasksPanel={tasksOpen}
             isDark={isDark}
-            onSelectDate={(d) => setCurrentDate(d)}
+            onSelectDate={handleJumpToDate}
             onOpenCreate={() => openCreateAtSlot(formatYMD(currentDate), 9)}
             onCreateCalendar={onCreateCalendar}
             onDeleteCalendar={onDeleteCalendar}
