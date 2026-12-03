@@ -1,0 +1,477 @@
+import React, { useState } from 'react';
+import {
+  X,
+  Download,
+  Upload,
+  Printer,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+} from 'lucide-react';
+import type { GoogleIntegration, UserPreferences } from '../../types/dashboard';
+import { TIMEZONES } from '../../utils/calendarUtils';
+
+interface SettingsAndSyncModalProps {
+  isOpen: boolean;
+  preferences: UserPreferences;
+  googleIntegration: GoogleIntegration;
+  token: string;
+  onClose: () => void;
+  onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  onImportIcsSuccess: () => void;
+  onGoogleSyncChange: () => void;
+}
+
+export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
+  isOpen,
+  preferences,
+  googleIntegration,
+  token,
+  onClose,
+  onUpdatePreferences,
+  onImportIcsSuccess,
+  onGoogleSyncChange,
+}) => {
+  const [tab, setTab] = useState<'general' | 'google' | 'import_export'>(
+    'general'
+  );
+  const [googleEmail, setGoogleEmail] = useState(
+    googleIntegration.googleEmail || ''
+  );
+  const [accessToken, setAccessToken] = useState('');
+  const [calendarId, setCalendarId] = useState(
+    googleIntegration.calendarId || 'primary'
+  );
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleExportIcs = async () => {
+    const res = await fetch('/api/events/export/ics', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'cadence-calendar.ics';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportIcs = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const res = await fetch('/api/events/import/ics', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ icsContent: text }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        importedCount: number;
+        skippedCount: number;
+      };
+      setSyncMessage(
+        `Imported ${data.importedCount} events (${data.skippedCount} duplicates skipped).`
+      );
+      onImportIcsSuccess();
+    }
+  };
+
+  const handleConnectGoogle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSyncError(null);
+    setSyncMessage(null);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/integrations/google/connect', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ googleEmail, accessToken, calendarId }),
+      });
+      if (res.ok) {
+        setSyncMessage('Google Calendar integration saved.');
+        onGoogleSyncChange();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRunSync = async () => {
+    setSyncError(null);
+    setSyncMessage(null);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/integrations/google/sync', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = (await res.json()) as {
+        imported?: number;
+        exported?: number;
+        error?: string;
+      };
+      if (!res.ok) {
+        setSyncError(data.error ?? 'Sync failed.');
+      } else {
+        setSyncMessage(
+          `Synced! Imported ${data.imported ?? 0}, Exported ${
+            data.exported ?? 0
+          } events.`
+        );
+        onGoogleSyncChange();
+        onImportIcsSuccess();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnectGoogle = async () => {
+    await fetch('/api/integrations/google', {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    setSyncMessage('Disconnected Google Calendar.');
+    onGoogleSyncChange();
+  };
+
+  const handleRequestBrowserNotifications = async () => {
+    if ('Notification' in window) {
+      await Notification.requestPermission();
+    }
+    await onUpdatePreferences({
+      browserNotifications: !preferences.browserNotifications,
+    });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171412]/45 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="relative max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[#E4DDD0] bg-[#FFFDF9] p-6 text-[#171412] shadow-2xl">
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute right-4 top-4 rounded-lg p-1.5 text-[#8C8275] hover:bg-[#F2EDE4]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+
+        <h3 className="font-display text-xl font-bold">
+          Calendar Settings &amp; Sync
+        </h3>
+
+        <div className="mt-4 flex gap-2 border-b border-[#EFE9DE] pb-3 text-xs font-semibold">
+          {(
+            [
+              ['general', 'Preferences & Notifications'],
+              ['google', 'Google Calendar Sync'],
+              ['import_export', 'Import / Export / Print'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setTab(k)}
+              className={`rounded-xl px-3 py-1.5 ${
+                tab === k
+                  ? 'bg-[#171412] text-white'
+                  : 'bg-[#FAF7F2] text-[#635B52]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {syncMessage && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#CBE2D8] bg-[#E9F3EF] px-3 py-2 text-xs font-medium text-[#1F5444]">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{syncMessage}</span>
+          </div>
+        )}
+        {syncError && (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#F3D2C9] bg-[#FCEEE9] px-3 py-2 text-xs font-medium text-[#B83B20]">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{syncError}</span>
+          </div>
+        )}
+
+        {tab === 'general' && (
+          <div className="mt-5 space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-[#635B52]">Theme</label>
+                <select
+                  value={preferences.theme}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      theme: e.target.value as 'light' | 'dark',
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
+                >
+                  <option value="light">Warm Light</option>
+                  <option value="dark">Obsidian Dark</option>
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Week Starts On
+                </label>
+                <select
+                  value={preferences.weekStartsOn}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      weekStartsOn: Number(e.target.value) as 0 | 1,
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
+                >
+                  <option value={0}>Sunday</option>
+                  <option value={1}>Monday</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Time Zone
+                </label>
+                <select
+                  value={preferences.timezone}
+                  onChange={(e) =>
+                    onUpdatePreferences({ timezone: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
+                >
+                  {TIMEZONES.map((tz) => (
+                    <option key={tz.value} value={tz.value}>
+                      {tz.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="font-semibold text-[#635B52]">Density</label>
+                <select
+                  value={preferences.density}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      density: e.target.value as 'comfortable' | 'compact',
+                    })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
+                >
+                  <option value="comfortable">Comfortable</option>
+                  <option value="compact">Compact</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Working Hours Start
+                </label>
+                <input
+                  type="time"
+                  value={preferences.workingHoursStart}
+                  onChange={(e) =>
+                    onUpdatePreferences({ workingHoursStart: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 font-mono"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Working Hours End
+                </label>
+                <input
+                  type="time"
+                  value={preferences.workingHoursEnd}
+                  onChange={(e) =>
+                    onUpdatePreferences({ workingHoursEnd: e.target.value })
+                  }
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t border-[#EFE9DE] pt-3">
+              <label className="flex items-center justify-between">
+                <span className="font-medium">Hide weekends (Sat &amp; Sun)</span>
+                <input
+                  type="checkbox"
+                  checked={preferences.hideWeekends}
+                  onChange={(e) =>
+                    onUpdatePreferences({ hideWeekends: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#E85D3F]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span className="font-medium">Show declined events</span>
+                <input
+                  type="checkbox"
+                  checked={preferences.showDeclined}
+                  onChange={(e) =>
+                    onUpdatePreferences({ showDeclined: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#E85D3F]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span className="font-medium">Browser notifications</span>
+                <input
+                  type="checkbox"
+                  checked={preferences.browserNotifications}
+                  onChange={handleRequestBrowserNotifications}
+                  className="h-4 w-4 accent-[#E85D3F]"
+                />
+              </label>
+              <label className="flex items-center justify-between">
+                <span className="font-medium">Email reminders &amp; daily agenda</span>
+                <input
+                  type="checkbox"
+                  checked={preferences.emailReminders}
+                  onChange={(e) =>
+                    onUpdatePreferences({ emailReminders: e.target.checked })
+                  }
+                  className="h-4 w-4 accent-[#E85D3F]"
+                />
+              </label>
+            </div>
+          </div>
+        )}
+
+        {tab === 'google' && (
+          <div className="mt-5 space-y-4 text-xs">
+            <form onSubmit={handleConnectGoogle} className="space-y-3">
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Google Account Email
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={googleEmail}
+                  onChange={(e) => setGoogleEmail(e.target.value)}
+                  placeholder="you@gmail.com"
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Google Calendar ID
+                </label>
+                <input
+                  type="text"
+                  value={calendarId}
+                  onChange={(e) => setCalendarId(e.target.value)}
+                  placeholder="primary"
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-2"
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-[#635B52]">
+                  Google OAuth Access Token
+                </label>
+                <input
+                  type="password"
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                  placeholder="ya29.a0..."
+                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-2 font-mono"
+                />
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="rounded-xl bg-[#171412] px-4 py-2 font-semibold text-white hover:bg-[#2C2622]"
+                >
+                  Save Connection
+                </button>
+                {googleIntegration.connected && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleRunSync}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#2A6F5B] px-4 py-2 font-semibold text-white hover:bg-[#215747]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Two-Way Sync Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDisconnectGoogle}
+                      className="rounded-xl border border-[#F3D2C9] px-3 py-2 font-semibold text-[#B83B20]"
+                    >
+                      Disconnect
+                    </button>
+                  </>
+                )}
+              </div>
+            </form>
+            {googleIntegration.lastSyncedAt && (
+              <p className="font-mono text-[11px] text-[#635B52]">
+                Last synced: {googleIntegration.lastSyncedAt}
+              </p>
+            )}
+          </div>
+        )}
+
+        {tab === 'import_export' && (
+          <div className="mt-5 space-y-3 text-xs">
+            <button
+              type="button"
+              onClick={handleExportIcs}
+              className="flex w-full items-center justify-between rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 font-semibold hover:bg-[#F2EDE4]"
+            >
+              <span>Export Calendar (.ics)</span>
+              <Download className="h-4 w-4 text-[#2B59C3]" />
+            </button>
+
+            <label className="flex w-full cursor-pointer items-center justify-between rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 font-semibold hover:bg-[#F2EDE4]">
+              <span>Import Calendar (.ics)</span>
+              <Upload className="h-4 w-4 text-[#2A6F5B]" />
+              <input
+                type="file"
+                accept=".ics,text/calendar"
+                onChange={handleImportIcs}
+                className="hidden"
+              />
+            </label>
+
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="flex w-full items-center justify-between rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 font-semibold hover:bg-[#F2EDE4]"
+            >
+              <span>Print Calendar</span>
+              <Printer className="h-4 w-4 text-[#E85D3F]" />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

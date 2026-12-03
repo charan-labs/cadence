@@ -1,29 +1,17 @@
 import { db, initDb } from './db';
-import { hashPassword, signToken, verifyPassword, verifyToken } from './auth';
+import { hashPassword, signToken, verifyPassword } from './auth';
 import {
   getTargetUserSecurity,
   getUserWithPermissionsById,
   hasPermission,
-  type AuthenticatedUser,
 } from './rbac';
+import { authenticateRequest, CORS_HEADERS, jsonResponse } from './http';
+import { handleCalendarsRoutes } from './routes/calendars';
+import { handleEventsRoutes } from './routes/events';
+import { handleTasksAndPrefsRoutes } from './routes/tasksAndPrefs';
+import { handleGoogleSyncRoutes } from './routes/googleSync';
 
 const PORT = Number(Bun.env.PORT ?? 3001);
-
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
-};
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      ...CORS_HEADERS,
-    },
-  });
-}
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -32,28 +20,6 @@ function isValidEmail(email: string): boolean {
 function isValidUsername(username: string): boolean {
   return /^[a-z0-9_.-]{3,30}$/.test(username);
 }
-
-async function authenticateRequest(
-  req: Request
-): Promise<AuthenticatedUser | null> {
-  const authHeader = req.headers.get('Authorization') ?? '';
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-  if (!token) return null;
-
-  const payload = await verifyToken(token);
-  if (!payload) return null;
-
-  return getUserWithPermissionsById(payload.sub);
-}
-
-const VALID_EVENT_CATEGORIES = new Set([
-  'college',
-  'work',
-  'meetings',
-  'personal',
-  'clubs',
-  'holidays',
-]);
 
 await initDb();
 
@@ -66,7 +32,6 @@ const server = Bun.serve({
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    // Health check
     if (url.pathname === '/api/health' && req.method === 'GET') {
       try {
         await db.execute('SELECT 1');
@@ -77,7 +42,7 @@ const server = Bun.serve({
       }
     }
 
-    // Register (always assigns the standard non-protected User role from DB)
+    // Register
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       try {
         const body = (await req.json()) as {
@@ -189,7 +154,7 @@ const server = Bun.serve({
       }
     }
 
-    // Login (supports email or username)
+    // Login
     if (url.pathname === '/api/auth/login' && req.method === 'POST') {
       try {
         const body = (await req.json()) as {
@@ -258,18 +223,13 @@ const server = Bun.serve({
       return jsonResponse({ user });
     }
 
-    // ========================================================================
-    // USER MANAGEMENT (Developer & Super Admin with strict RBAC scoping)
-    // ========================================================================
+    // Users & Roles RBAC
     if (url.pathname === '/api/users' && req.method === 'GET') {
       const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
       const canReadAll = hasPermission(actor, 'users:read:all');
       const canReadAdmins = hasPermission(actor, 'users:read:admins');
-
       if (!canReadAll && !canReadAdmins) {
         return jsonResponse(
           { error: 'Forbidden: insufficient permissions to view users.' },
@@ -277,7 +237,6 @@ const server = Bun.serve({
         );
       }
 
-      // Super Admin can only view Admin & User accounts (never Developer or other Super Admins)
       const sql = canReadAll
         ? `
           SELECT u.id, u.full_name, u.username, u.email, u.is_protected, u.created_at,
@@ -296,7 +255,6 @@ const server = Bun.serve({
         `;
 
       const res = await db.execute(sql);
-
       const users = res.rows.map((r) => ({
         id: String(r.id),
         fullName: String(r.full_name),
@@ -308,29 +266,22 @@ const server = Bun.serve({
         isProtected: Number(r.is_protected) === 1,
         createdAt: String(r.created_at),
       }));
-
       return jsonResponse({ users });
     }
 
-    // Promote / demote user role: PATCH /api/users/:id/role
     if (
       url.pathname.startsWith('/api/users/') &&
       url.pathname.endsWith('/role') &&
       req.method === 'PATCH'
     ) {
       const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
       const targetId = url.pathname
         .slice('/api/users/'.length, -'/role'.length)
         .trim();
-
       const target = await getTargetUserSecurity(targetId);
-      if (!target.exists) {
-        return jsonResponse({ error: 'User not found.' }, 404);
-      }
+      if (!target.exists) return jsonResponse({ error: 'User not found.' }, 404);
       if (target.isProtected) {
         return jsonResponse(
           {
@@ -342,52 +293,36 @@ const server = Bun.serve({
       }
       if (target.roleRank >= actor.roleRank) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: You cannot modify an account with equal or higher rank.',
-          },
+          { error: 'Forbidden: You cannot modify an account with equal or higher rank.' },
           403
         );
       }
 
       const body = (await req.json()) as { roleName?: string };
       const roleName = body.roleName?.trim() ?? '';
-
       const roleRes = await db.execute({
         sql: 'SELECT id, name, rank, is_protected FROM roles WHERE name = ? LIMIT 1',
         args: [roleName],
       });
       const roleRow = roleRes.rows[0];
-      if (!roleRow) {
-        return jsonResponse({ error: 'Invalid role specified.' }, 400);
-      }
+      if (!roleRow) return jsonResponse({ error: 'Invalid role specified.' }, 400);
       if (Number(roleRow.is_protected) === 1) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: The protected Developer role cannot be assigned.',
-          },
+          { error: 'Forbidden: The protected Developer role cannot be assigned.' },
           403
         );
       }
 
       const targetRoleName = String(roleRow.name);
-      const canPromoteSuperAdmin = hasPermission(
-        actor,
-        'users:promote:super_admin'
-      );
+      const canPromoteSuperAdmin = hasPermission(actor, 'users:promote:super_admin');
       const canPromoteAdmin = hasPermission(actor, 'users:promote:admin');
 
       if (targetRoleName === 'Super Admin' && !canPromoteSuperAdmin) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: Only the Developer can promote or demote Super Admin accounts.',
-          },
+          { error: 'Forbidden: Only the Developer can promote or demote Super Admin accounts.' },
           403
         );
       }
-
       if (
         (targetRoleName === 'Admin' || targetRoleName === 'User') &&
         !canPromoteAdmin &&
@@ -403,27 +338,21 @@ const server = Bun.serve({
         sql: 'UPDATE users SET role_id = ? WHERE id = ?',
         args: [String(roleRow.id), targetId],
       });
-
       const updated = await getUserWithPermissionsById(targetId);
       return jsonResponse({ user: updated });
     }
 
-    // Delete user: DELETE /api/users/:id
     if (
       url.pathname.startsWith('/api/users/') &&
       !url.pathname.endsWith('/role') &&
       req.method === 'DELETE'
     ) {
       const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
       const targetId = url.pathname.slice('/api/users/'.length).trim();
       const target = await getTargetUserSecurity(targetId);
-      if (!target.exists) {
-        return jsonResponse({ error: 'User not found.' }, 404);
-      }
+      if (!target.exists) return jsonResponse({ error: 'User not found.' }, 404);
       if (target.isProtected) {
         return jsonResponse(
           {
@@ -435,30 +364,19 @@ const server = Bun.serve({
       }
       if (target.roleRank >= actor.roleRank) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: You cannot delete an account with equal or higher rank.',
-          },
+          { error: 'Forbidden: You cannot delete an account with equal or higher rank.' },
           403
         );
       }
 
-      const canDeleteSuperAdmin = hasPermission(
-        actor,
-        'users:delete:super_admin'
-      );
+      const canDeleteSuperAdmin = hasPermission(actor, 'users:delete:super_admin');
       const canDeleteAdmin = hasPermission(actor, 'users:delete:admin');
-
       if (target.roleName === 'Super Admin' && !canDeleteSuperAdmin) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: Only the Developer can delete Super Admin accounts.',
-          },
+          { error: 'Forbidden: Only the Developer can delete Super Admin accounts.' },
           403
         );
       }
-
       if (
         (target.roleName === 'Admin' || target.roleName === 'User') &&
         !canDeleteAdmin &&
@@ -470,144 +388,97 @@ const server = Bun.serve({
         );
       }
 
-      await db.execute({
-        sql: 'DELETE FROM users WHERE id = ?',
-        args: [targetId],
-      });
-
+      await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [targetId] });
       return jsonResponse({ ok: true, deletedUserId: targetId });
     }
 
-    // ========================================================================
-    // ROLES & PERMISSIONS MANAGEMENT
-    // ========================================================================
     if (url.pathname === '/api/roles' && req.method === 'GET') {
       const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
-      const canManageAll = hasPermission(actor, 'permissions:manage:all');
-      const canManageAdmin = hasPermission(actor, 'permissions:manage:admin');
-
-      if (!canManageAll && !canManageAdmin) {
+      if (
+        actor.role !== 'Developer' ||
+        !hasPermission(actor, 'permissions:manage:all')
+      ) {
         return jsonResponse(
-          { error: 'Forbidden: insufficient permissions to view roles.' },
+          { error: 'Forbidden: Only the Developer can view permissions.' },
           403
         );
       }
 
-      const rolesSql = canManageAll
-        ? 'SELECT id, name, rank, is_protected FROM roles ORDER BY rank DESC'
-        : "SELECT id, name, rank, is_protected FROM roles WHERE name = 'Admin'";
-
-      const rolesRes = await db.execute(rolesSql);
-      const permsSql = canManageAll
-        ? 'SELECT id, key, description FROM permissions ORDER BY key ASC'
-        : "SELECT id, key, description FROM permissions WHERE key LIKE 'events:%' ORDER BY key ASC";
-      const permsRes = await db.execute(permsSql);
-
-      const rpRes = await db.execute(
-        'SELECT role_id, permission_id FROM role_permissions'
+      const rolesRes = await db.execute(
+        'SELECT id, name, rank, is_protected FROM roles ORDER BY rank DESC'
       );
+      const permsRes = await db.execute(
+        'SELECT id, key, description FROM permissions ORDER BY key ASC'
+      );
+      const rpRes = await db.execute('SELECT role_id, permission_id FROM role_permissions');
 
       const rolePermMap = new Map<string, string[]>();
       for (const row of rpRes.rows) {
         const rId = String(row.role_id);
-        const pId = String(row.permission_id);
         const list = rolePermMap.get(rId) ?? [];
-        list.push(pId);
+        list.push(String(row.permission_id));
         rolePermMap.set(rId, list);
       }
 
-      const roles = rolesRes.rows.map((r) => ({
-        id: String(r.id),
-        name: String(r.name),
-        rank: Number(r.rank),
-        isProtected: Number(r.is_protected) === 1,
-        permissionIds: rolePermMap.get(String(r.id)) ?? [],
-      }));
-
-      const permissions = permsRes.rows.map((p) => ({
-        id: String(p.id),
-        key: String(p.key),
-        description: String(p.description),
-      }));
-
-      return jsonResponse({ roles, permissions });
+      return jsonResponse({
+        roles: rolesRes.rows.map((r) => ({
+          id: String(r.id),
+          name: String(r.name),
+          rank: Number(r.rank),
+          isProtected: Number(r.is_protected) === 1,
+          permissionIds: rolePermMap.get(String(r.id)) ?? [],
+        })),
+        permissions: permsRes.rows.map((p) => ({
+          id: String(p.id),
+          key: String(p.key),
+          description: String(p.description),
+        })),
+      });
     }
 
-    // Update role permissions: PATCH /api/roles/:roleId/permissions
     if (
       url.pathname.startsWith('/api/roles/') &&
       url.pathname.endsWith('/permissions') &&
       req.method === 'PATCH'
     ) {
       const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
       const roleId = url.pathname
         .slice('/api/roles/'.length, -'/permissions'.length)
         .trim();
-
       const roleRes = await db.execute({
         sql: 'SELECT id, name, is_protected FROM roles WHERE id = ? LIMIT 1',
         args: [roleId],
       });
       const roleRow = roleRes.rows[0];
-      if (!roleRow) {
-        return jsonResponse({ error: 'Role not found.' }, 404);
-      }
-
+      if (!roleRow) return jsonResponse({ error: 'Role not found.' }, 404);
       if (Number(roleRow.is_protected) === 1) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: Developer role permissions are permanently protected.',
-          },
+          { error: 'Forbidden: Developer role permissions are permanently protected.' },
           403
         );
       }
 
-      const roleName = String(roleRow.name);
-      const canManageAll = hasPermission(actor, 'permissions:manage:all');
-      const canManageAdmin = hasPermission(actor, 'permissions:manage:admin');
-
-      if (roleName === 'Admin') {
-        if (!canManageAll && !canManageAdmin) {
-          return jsonResponse({ error: 'Forbidden.' }, 403);
-        }
-      } else if (!canManageAll) {
+      if (
+        actor.role !== 'Developer' ||
+        !hasPermission(actor, 'permissions:manage:all')
+      ) {
         return jsonResponse(
-          {
-            error:
-              'Forbidden: Only the Developer can modify permissions for this role.',
-          },
+          { error: 'Forbidden: Only the Developer can modify permissions.' },
           403
         );
       }
 
       const body = (await req.json()) as { permissionIds?: string[] };
-      const requestedIds = Array.isArray(body.permissionIds)
-        ? body.permissionIds
-        : [];
-
-      // Super Admin can only toggle event-scoped permissions for Admin (cannot escalate Admin to user/role management)
-      const validPermsRes = await db.execute(
-        canManageAll
-          ? 'SELECT id FROM permissions'
-          : "SELECT id FROM permissions WHERE key LIKE 'events:%'"
-      );
+      const requestedIds = Array.isArray(body.permissionIds) ? body.permissionIds : [];
+      const validPermsRes = await db.execute('SELECT id FROM permissions');
       const allowedSet = new Set(validPermsRes.rows.map((r) => String(r.id)));
       const filteredIds = requestedIds.filter((id) => allowedSet.has(id));
 
-      await db.execute({
-        sql: 'DELETE FROM role_permissions WHERE role_id = ?',
-        args: [roleId],
-      });
-
+      await db.execute({ sql: 'DELETE FROM role_permissions WHERE role_id = ?', args: [roleId] });
       for (const permId of filteredIds) {
         await db.execute({
           sql: 'INSERT OR IGNORE INTO role_permissions (role_id, permission_id) VALUES (?, ?)',
@@ -618,270 +489,23 @@ const server = Bun.serve({
       return jsonResponse({ ok: true, roleId, permissionIds: filteredIds });
     }
 
-    // ========================================================================
-    // CALENDAR EVENTS (RBAC enforced)
-    // ========================================================================
-    if (url.pathname === '/api/events' && req.method === 'GET') {
-      const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
-      if (!hasPermission(actor, 'events:read')) {
-        return jsonResponse(
-          { error: 'Forbidden: missing events:read permission.' },
-          403
-        );
-      }
-
-      const res = await db.execute(`
-        SELECT id, title, description, category, event_date, start_time, end_time, is_all_day, color, location, created_by, created_at, updated_at
-        FROM calendar_events
-        ORDER BY event_date ASC, start_time ASC
-      `);
-
-      const events = res.rows.map((r) => ({
-        id: String(r.id),
-        title: String(r.title),
-        description: String(r.description),
-        category: String(r.category),
-        eventDate: String(r.event_date),
-        startTime: String(r.start_time),
-        endTime: String(r.end_time),
-        isAllDay: Number(r.is_all_day) === 1,
-        color: String(r.color ?? ''),
-        location: String(r.location),
-        createdBy: String(r.created_by),
-        createdAt: String(r.created_at),
-        updatedAt: String(r.updated_at),
-      }));
-
-      return jsonResponse({ events });
+    // Protected Calendar, Events, Tasks, Preferences, Analytics & Google Sync routes
+    const actor = await authenticateRequest(req);
+    if (!actor) {
+      return jsonResponse({ error: 'Unauthorized.' }, 401);
     }
 
-    if (url.pathname === '/api/events' && req.method === 'POST') {
-      const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
-      if (!hasPermission(actor, 'events:create')) {
-        return jsonResponse(
-          { error: 'Forbidden: missing events:create permission.' },
-          403
-        );
-      }
+    const calRes = await handleCalendarsRoutes(req, url, actor);
+    if (calRes) return calRes;
 
-      const body = (await req.json()) as {
-        title?: string;
-        description?: string;
-        category?: string;
-        eventDate?: string;
-        startTime?: string;
-        endTime?: string;
-        isAllDay?: boolean;
-        color?: string;
-        location?: string;
-      };
+    const evtRes = await handleEventsRoutes(req, url, actor);
+    if (evtRes) return evtRes;
 
-      const title = body.title?.trim() ?? '';
-      const description = body.description?.trim() ?? '';
-      const category = body.category?.trim().toLowerCase() ?? 'college';
-      const eventDate = body.eventDate?.trim() ?? '';
-      const isAllDay = Boolean(body.isAllDay);
-      const startTime = isAllDay ? '00:00' : (body.startTime?.trim() ?? '');
-      const endTime = isAllDay ? '23:59' : (body.endTime?.trim() ?? '');
-      const color = body.color?.trim() ?? '';
-      const location = body.location?.trim() ?? '';
+    const tpRes = await handleTasksAndPrefsRoutes(req, url, actor);
+    if (tpRes) return tpRes;
 
-      if (title.length < 2) {
-        return jsonResponse(
-          { error: 'Event title must be at least 2 characters.' },
-          400
-        );
-      }
-      if (!VALID_EVENT_CATEGORIES.has(category)) {
-        return jsonResponse({ error: 'Invalid event category.' }, 400);
-      }
-      if (!eventDate || (!isAllDay && (!startTime || !endTime))) {
-        return jsonResponse(
-          { error: 'Event date, start time, and end time are required.' },
-          400
-        );
-      }
-
-      const id = crypto.randomUUID();
-      const now = new Date().toISOString();
-
-      await db.execute({
-        sql: `
-          INSERT INTO calendar_events
-            (id, title, description, category, event_date, start_time, end_time, is_all_day, color, location, created_by, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `,
-        args: [
-          id,
-          title,
-          description,
-          category,
-          eventDate,
-          startTime,
-          endTime,
-          isAllDay ? 1 : 0,
-          color,
-          location,
-          actor.id,
-          now,
-          now,
-        ],
-      });
-
-      return jsonResponse(
-        {
-          event: {
-            id,
-            title,
-            description,
-            category,
-            eventDate,
-            startTime,
-            endTime,
-            isAllDay,
-            color,
-            location,
-            createdBy: actor.id,
-            createdAt: now,
-            updatedAt: now,
-          },
-        },
-        201
-      );
-    }
-
-    if (url.pathname.startsWith('/api/events/') && req.method === 'PATCH') {
-      const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
-      if (!hasPermission(actor, 'events:update')) {
-        return jsonResponse(
-          { error: 'Forbidden: missing events:update permission.' },
-          403
-        );
-      }
-
-      const eventId = url.pathname.slice('/api/events/'.length).trim();
-      const existingRes = await db.execute({
-        sql: 'SELECT * FROM calendar_events WHERE id = ? LIMIT 1',
-        args: [eventId],
-      });
-      const existing = existingRes.rows[0];
-      if (!existing) {
-        return jsonResponse({ error: 'Event not found.' }, 404);
-      }
-
-      const body = (await req.json()) as {
-        title?: string;
-        description?: string;
-        category?: string;
-        eventDate?: string;
-        startTime?: string;
-        endTime?: string;
-        isAllDay?: boolean;
-        color?: string;
-        location?: string;
-      };
-
-      const title = body.title?.trim() ?? String(existing.title);
-      const description =
-        body.description !== undefined
-          ? body.description.trim()
-          : String(existing.description);
-      const category =
-        body.category?.trim().toLowerCase() ?? String(existing.category);
-      const eventDate = body.eventDate?.trim() ?? String(existing.event_date);
-      const isAllDay =
-        body.isAllDay !== undefined
-          ? Boolean(body.isAllDay)
-          : Number(existing.is_all_day) === 1;
-      const startTime = isAllDay
-        ? '00:00'
-        : (body.startTime?.trim() ?? String(existing.start_time));
-      const endTime = isAllDay
-        ? '23:59'
-        : (body.endTime?.trim() ?? String(existing.end_time));
-      const color =
-        body.color !== undefined
-          ? body.color.trim()
-          : String(existing.color ?? '');
-      const location =
-        body.location !== undefined
-          ? body.location.trim()
-          : String(existing.location);
-
-      if (title.length < 2 || !VALID_EVENT_CATEGORIES.has(category)) {
-        return jsonResponse({ error: 'Invalid event fields.' }, 400);
-      }
-
-      const now = new Date().toISOString();
-      await db.execute({
-        sql: `
-          UPDATE calendar_events
-          SET title = ?, description = ?, category = ?, event_date = ?, start_time = ?, end_time = ?, is_all_day = ?, color = ?, location = ?, updated_at = ?
-          WHERE id = ?
-        `,
-        args: [
-          title,
-          description,
-          category,
-          eventDate,
-          startTime,
-          endTime,
-          isAllDay ? 1 : 0,
-          color,
-          location,
-          now,
-          eventId,
-        ],
-      });
-
-      return jsonResponse({
-        event: {
-          id: eventId,
-          title,
-          description,
-          category,
-          eventDate,
-          startTime,
-          endTime,
-          isAllDay,
-          color,
-          location,
-          createdBy: String(existing.created_by),
-          createdAt: String(existing.created_at),
-          updatedAt: now,
-        },
-      });
-    }
-
-    if (url.pathname.startsWith('/api/events/') && req.method === 'DELETE') {
-      const actor = await authenticateRequest(req);
-      if (!actor) {
-        return jsonResponse({ error: 'Unauthorized.' }, 401);
-      }
-      if (!hasPermission(actor, 'events:delete')) {
-        return jsonResponse(
-          { error: 'Forbidden: missing events:delete permission.' },
-          403
-        );
-      }
-
-      const eventId = url.pathname.slice('/api/events/'.length).trim();
-      await db.execute({
-        sql: 'DELETE FROM calendar_events WHERE id = ?',
-        args: [eventId],
-      });
-
-      return jsonResponse({ ok: true, deletedEventId: eventId });
-    }
+    const gRes = await handleGoogleSyncRoutes(req, url, actor);
+    if (gRes) return gRes;
 
     return jsonResponse({ error: 'Not found' }, 404);
   },

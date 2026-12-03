@@ -1,23 +1,37 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Bell,
   ChevronLeft,
   ChevronRight,
   Menu,
   Search,
+  Settings,
+  RotateCcw,
+  AlertTriangle,
+  CheckSquare,
+  Globe,
 } from 'lucide-react';
 import type {
   CalendarSource,
   DashboardEvent,
   DashboardEventCategory,
+  EventAttachment,
+  EventType,
+  GoogleIntegration,
+  RecurrenceRule,
+  TaskItem,
+  UserPreferences,
 } from '../types/dashboard';
 import {
-  DEFAULT_CALENDARS,
+  TIMEZONES,
   addDays,
+  expandRecurringEvents,
   formatHourLabel,
   formatTimeDisplay,
   formatYMD,
   getMonthGridDays,
+  minutesToHHMM,
+  parseYMD,
   startOfWeek,
   timeToMinutes,
 } from '../utils/calendarUtils';
@@ -25,33 +39,81 @@ import { CalendarSidebar } from './calendar/CalendarSidebar';
 import { EventDetailsModal } from './calendar/EventDetailsModal';
 import { EventFormModal } from './calendar/EventFormModal';
 import { NotificationsPanel } from './calendar/NotificationsPanel';
+import { ShareCalendarModal } from './calendar/ShareCalendarModal';
+import { TasksPanel } from './calendar/TasksPanel';
+import { SettingsAndSyncModal } from './calendar/SettingsAndSyncModal';
 
-type CalendarView = 'day' | 'week' | 'month' | 'year';
+type CalendarView = 'day' | 'week' | 'month' | 'year' | 'schedule' | 'custom';
+
+interface UndoAction {
+  label: string;
+  undo: () => Promise<void>;
+}
 
 interface DashboardCalendarProps {
   events: DashboardEvent[];
+  calendars: CalendarSource[];
+  tasks: TaskItem[];
+  preferences: UserPreferences;
+  googleIntegration: GoogleIntegration;
+  userEmail: string;
+  token: string;
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
   onCreateEvent: (
-    payload: Omit<DashboardEvent, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
-  ) => Promise<void>;
+    payload: {
+      calendarId: string;
+      title: string;
+      description: string;
+      category: DashboardEventCategory;
+      eventType: EventType;
+      eventDate: string;
+      startTime: string;
+      endTime: string;
+      isAllDay: boolean;
+      color: string;
+      location: string;
+      attachments: EventAttachment[];
+      recurrenceRule: RecurrenceRule;
+      recurrenceInterval: number;
+      reminders: number[];
+      participantEmails: string[];
+    }
+  ) => Promise<{
+    event: DashboardEvent;
+    conflicts: Array<{ id: string; title: string }>;
+  }>;
   onUpdateEvent: (
     id: string,
-    payload: Partial<
-      Omit<DashboardEvent, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
-    >
-  ) => Promise<void>;
+    payload: Partial<DashboardEvent> & { participantEmails?: string[] }
+  ) => Promise<{
+    event: DashboardEvent;
+    conflicts: Array<{ id: string; title: string }>;
+  }>;
+  onDuplicateEvent: (id: string) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
+  onRsvpEvent: (
+    eventId: string,
+    status: 'accepted' | 'declined' | 'tentative'
+  ) => Promise<void>;
+  onToggleCalendar: (cal: CalendarSource) => Promise<void>;
+  onChangeCalendarColor: (calId: string, color: string) => Promise<void>;
+  onCreateTask: (payload: {
+    title: string;
+    dueDate: string;
+    dueTime: string;
+    reminderMinutes: number;
+  }) => Promise<void>;
+  onToggleTask: (task: TaskItem) => Promise<void>;
+  onDeleteTask: (id: string) => Promise<void>;
+  onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  onRefreshAll: () => void;
 }
 
-const HOURS = Array.from({ length: 18 }, (_, i) => i + 6); // 6 AM to 11 PM
-const HOUR_HEIGHT = 52; // px per hour
+const HOURS = Array.from({ length: 18 }, (_, i) => i + 6);
 const GRID_START_MINUTES = 6 * 60;
-
 const WEEKDAYS_SHORT = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
-const INITIAL_TODAY = new Date();
-const INITIAL_TODAY_YMD = formatYMD(INITIAL_TODAY);
 const MONTH_NAMES = [
   'January',
   'February',
@@ -67,27 +129,54 @@ const MONTH_NAMES = [
   'December',
 ];
 
+const INITIAL_TODAY = new Date();
+const INITIAL_TODAY_YMD = formatYMD(INITIAL_TODAY);
+
 export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   events,
+  calendars,
+  tasks,
+  preferences,
+  googleIntegration,
+  userEmail,
+  token,
   canCreate,
   canUpdate,
   canDelete,
   onCreateEvent,
   onUpdateEvent,
+  onDuplicateEvent,
   onDeleteEvent,
+  onRsvpEvent,
+  onToggleCalendar,
+  onChangeCalendarColor,
+  onCreateTask,
+  onToggleTask,
+  onDeleteTask,
+  onUpdatePreferences,
+  onRefreshAll,
 }) => {
   const today = INITIAL_TODAY;
   const todayYMD = INITIAL_TODAY_YMD;
+  const isDark = preferences.theme === 'dark';
+  const hourHeight = preferences.density === 'compact' ? 40 : 52;
 
   const [view, setView] = useState<CalendarView>('week');
+  const [customDaysCount, setCustomDaysCount] = useState(4);
   const [currentDate, setCurrentDate] = useState<Date>(
     () => new Date(today.getFullYear(), today.getMonth(), today.getDate())
   );
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shareCal, setShareCal] = useState<CalendarSource | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
-  const [calendars, setCalendars] =
-    useState<CalendarSource[]>(DEFAULT_CALENDARS);
+  const [undoAction, setUndoAction] = useState<UndoAction | null>(null);
+  const [conflictWarning, setConflictWarning] = useState<string | null>(null);
+
+  // Drag & Resize
+  const dragEventRef = useRef<DashboardEvent | null>(null);
 
   // Modals
   const [selectedEvent, setSelectedEvent] = useState<DashboardEvent | null>(
@@ -99,47 +188,89 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   const [draftStartTime, setDraftStartTime] = useState('09:00');
   const [draftEndTime, setDraftEndTime] = useState('10:00');
 
-  const calendarMap = useMemo(
-    () => new Map(calendars.map((c) => [c.id, c])),
+  const calendarByCategory = useMemo(
+    () => new Map(calendars.map((c) => [c.category, c])),
     [calendars]
+  );
+
+  // Compute range for recurring event expansion
+  const [rangeStartYMD, rangeEndYMD] = useMemo(() => {
+    if (view === 'year') {
+      return [
+        `${currentDate.getFullYear()}-01-01`,
+        `${currentDate.getFullYear()}-12-31`,
+      ];
+    }
+    if (view === 'schedule') {
+      return [
+        formatYMD(addDays(currentDate, -7)),
+        formatYMD(addDays(currentDate, 60)),
+      ];
+    }
+    const start = addDays(currentDate, -35);
+    const end = addDays(currentDate, 45);
+    return [formatYMD(start), formatYMD(end)];
+  }, [view, currentDate]);
+
+  const expandedEvents = useMemo(
+    () => expandRecurringEvents(events, rangeStartYMD, rangeEndYMD),
+    [events, rangeStartYMD, rangeEndYMD]
   );
 
   const visibleEvents = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return events.filter((evt) => {
-      const cal = calendarMap.get(evt.category);
-      if (cal && !cal.visible) return false;
+    return expandedEvents.filter((evt) => {
+      const cal = calendarByCategory.get(evt.category);
+      if (cal && !cal.isVisible) return false;
+
+      if (!preferences.showDeclined) {
+        const me = evt.participants.find(
+          (p) => p.email.toLowerCase() === userEmail.toLowerCase()
+        );
+        if (me?.status === 'declined') return false;
+      }
+
       if (!q) return true;
       return (
         evt.title.toLowerCase().includes(q) ||
         evt.location.toLowerCase().includes(q) ||
-        evt.description.toLowerCase().includes(q)
+        evt.description.toLowerCase().includes(q) ||
+        evt.participants.some((p) => p.email.toLowerCase().includes(q))
       );
     });
-  }, [events, calendarMap, searchQuery]);
+  }, [
+    expandedEvents,
+    calendarByCategory,
+    preferences.showDeclined,
+    userEmail,
+    searchQuery,
+  ]);
 
   const getEventColor = (evt: DashboardEvent) =>
-    evt.color || calendarMap.get(evt.category)?.color || '#E85D3F';
+    evt.color || calendarByCategory.get(evt.category)?.color || '#E85D3F';
 
-  // Navigation handlers
   const handlePrev = () => {
     if (view === 'day') setCurrentDate((d) => addDays(d, -1));
     else if (view === 'week') setCurrentDate((d) => addDays(d, -7));
+    else if (view === 'custom')
+      setCurrentDate((d) => addDays(d, -customDaysCount));
     else if (view === 'month')
-      setCurrentDate(
-        (d) => new Date(d.getFullYear(), d.getMonth() - 1, 1)
-      );
-    else setCurrentDate((d) => new Date(d.getFullYear() - 1, d.getMonth(), 1));
+      setCurrentDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1));
+    else if (view === 'year')
+      setCurrentDate((d) => new Date(d.getFullYear() - 1, d.getMonth(), 1));
+    else setCurrentDate((d) => addDays(d, -14));
   };
 
   const handleNext = () => {
     if (view === 'day') setCurrentDate((d) => addDays(d, 1));
     else if (view === 'week') setCurrentDate((d) => addDays(d, 7));
+    else if (view === 'custom')
+      setCurrentDate((d) => addDays(d, customDaysCount));
     else if (view === 'month')
-      setCurrentDate(
-        (d) => new Date(d.getFullYear(), d.getMonth() + 1, 1)
-      );
-    else setCurrentDate((d) => new Date(d.getFullYear() + 1, d.getMonth(), 1));
+      setCurrentDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1));
+    else if (view === 'year')
+      setCurrentDate((d) => new Date(d.getFullYear() + 1, d.getMonth(), 1));
+    else setCurrentDate((d) => addDays(d, 14));
   };
 
   const handleToday = () => {
@@ -160,14 +291,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         year: 'numeric',
       });
     }
-    const ws = startOfWeek(currentDate);
-    const we = addDays(ws, 6);
-    if (ws.getMonth() === we.getMonth()) {
-      return `${MONTH_NAMES[ws.getMonth()]} ${ws.getFullYear()}`;
-    }
-    return `${MONTH_NAMES[ws.getMonth()].slice(0, 3)} – ${MONTH_NAMES[
-      we.getMonth()
-    ].slice(0, 3)} ${we.getFullYear()}`;
+    return `${MONTH_NAMES[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
   }, [view, currentDate]);
 
   const openCreateAtSlot = (ymd: string, hour = 9) => {
@@ -182,57 +306,183 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   };
 
   const handleSaveEvent = async (
-    payload: Omit<DashboardEvent, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>,
+    payload: Parameters<typeof onCreateEvent>[0],
     editingId?: string
   ) => {
+    setConflictWarning(null);
     if (editingId) {
-      await onUpdateEvent(editingId, payload);
+      const res = await onUpdateEvent(editingId, payload);
+      if (res.conflicts.length > 0) {
+        setConflictWarning(
+          `Schedule conflict with: ${res.conflicts.map((c) => c.title).join(', ')}`
+        );
+      }
     } else {
-      await onCreateEvent(payload);
+      const res = await onCreateEvent(payload);
+      if (res.conflicts.length > 0) {
+        setConflictWarning(
+          `Schedule conflict with: ${res.conflicts.map((c) => c.title).join(', ')}`
+        );
+      }
     }
   };
 
-  const handleToggleCalendar = (id: DashboardEventCategory) => {
-    setCalendars((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, visible: !c.visible } : c))
-    );
+  // Drag & Drop reschedule
+  const handleDropOnSlot = async (targetYMD: string, targetHour?: number) => {
+    const evt = dragEventRef.current;
+    dragEventRef.current = null;
+    if (!evt || !canUpdate) return;
+
+    const prevDate = evt.eventDate;
+    const prevStart = evt.startTime;
+    const prevEnd = evt.endTime;
+
+    let newStart = prevStart;
+    let newEnd = prevEnd;
+    if (targetHour !== undefined && !evt.isAllDay) {
+      const dur = Math.max(30, timeToMinutes(prevEnd) - timeToMinutes(prevStart));
+      const newStartMin = targetHour * 60;
+      newStart = minutesToHHMM(newStartMin);
+      newEnd = minutesToHHMM(newStartMin + dur);
+    }
+
+    await onUpdateEvent(evt.id, {
+      eventDate: targetYMD,
+      startTime: newStart,
+      endTime: newEnd,
+    });
+
+    setUndoAction({
+      label: `Moved "${evt.title}" to ${targetYMD}`,
+      undo: async () => {
+        await onUpdateEvent(evt.id, {
+          eventDate: prevDate,
+          startTime: prevStart,
+          endTime: prevEnd,
+        });
+      },
+    });
   };
 
-  const handleChangeCalendarColor = (
-    id: DashboardEventCategory,
-    color: string
+  // Resize event duration (drag bottom edge)
+  const handleStartResize = (
+    e: React.MouseEvent,
+    evt: DashboardEvent
   ) => {
-    setCalendars((prev) =>
-      prev.map((c) => (c.id === id ? { ...c, color } : c))
-    );
+    e.stopPropagation();
+    e.preventDefault();
+    if (!canUpdate || evt.isAllDay) return;
+
+    const startY = e.clientY;
+    const origStartMin = timeToMinutes(evt.startTime);
+    const origEndMin = timeToMinutes(evt.endTime);
+
+    const onMouseUp = async (upEvent: MouseEvent) => {
+      window.removeEventListener('mouseup', onMouseUp);
+      const deltaPx = upEvent.clientY - startY;
+      const deltaSlots = Math.round((deltaPx / hourHeight) * 2); // 30-min steps
+      if (deltaSlots === 0) return;
+
+      const nextEndMin = Math.max(
+        origStartMin + 30,
+        origEndMin + deltaSlots * 30
+      );
+      const nextEnd = minutesToHHMM(nextEndMin);
+
+      await onUpdateEvent(evt.id, { endTime: nextEnd });
+      setUndoAction({
+        label: `Resized "${evt.title}" to end at ${formatTimeDisplay(nextEnd)}`,
+        undo: async () => {
+          await onUpdateEvent(evt.id, { endTime: evt.endTime });
+        },
+      });
+    };
+
+    window.addEventListener('mouseup', onMouseUp);
+  };
+
+  const handleDeleteWithUndo = async (evt: DashboardEvent) => {
+    await onDeleteEvent(evt.id);
+    setUndoAction({
+      label: `Deleted "${evt.title}"`,
+      undo: async () => {
+        await onCreateEvent({
+          calendarId: evt.calendarId,
+          title: evt.title,
+          description: evt.description,
+          category: evt.category,
+          eventType: evt.eventType,
+          eventDate: evt.eventDate,
+          startTime: evt.startTime,
+          endTime: evt.endTime,
+          isAllDay: evt.isAllDay,
+          color: evt.color,
+          location: evt.location,
+          attachments: evt.attachments,
+          recurrenceRule: evt.recurrenceRule,
+          recurrenceInterval: evt.recurrenceInterval,
+          reminders: evt.reminders,
+          participantEmails: evt.participants.map((p) => p.email),
+        });
+      },
+    });
   };
 
   const weekDays = useMemo(() => {
-    const start = startOfWeek(currentDate);
-    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  }, [currentDate]);
+    const start = startOfWeek(currentDate, preferences.weekStartsOn);
+    const all = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+    return preferences.hideWeekends
+      ? all.filter((d) => d.getDay() !== 0 && d.getDay() !== 6)
+      : all;
+  }, [currentDate, preferences.weekStartsOn, preferences.hideWeekends]);
 
-  const monthDays = useMemo(
-    () => getMonthGridDays(currentDate.getFullYear(), currentDate.getMonth()),
-    [currentDate]
+  const customDays = useMemo(
+    () =>
+      Array.from({ length: customDaysCount }, (_, i) =>
+        addDays(currentDate, i)
+      ),
+    [currentDate, customDaysCount]
   );
 
-  const nowMinutes = today.getHours() * 60 + today.getMinutes();
-  const nowTopPx = ((nowMinutes - GRID_START_MINUTES) / 60) * HOUR_HEIGHT;
+  const monthDays = useMemo(() => {
+    const all = getMonthGridDays(
+      currentDate.getFullYear(),
+      currentDate.getMonth(),
+      preferences.weekStartsOn
+    );
+    return preferences.hideWeekends
+      ? all.filter((d) => d.getDay() !== 0 && d.getDay() !== 6)
+      : all;
+  }, [currentDate, preferences.weekStartsOn, preferences.hideWeekends]);
 
-  // Shared Time Grid Renderer for Day & Week views
+  const workStartMin = timeToMinutes(preferences.workingHoursStart);
+  const workEndMin = timeToMinutes(preferences.workingHoursEnd);
+  const nowMinutes = today.getHours() * 60 + today.getMinutes();
+  const nowTopPx = ((nowMinutes - GRID_START_MINUTES) / 60) * hourHeight;
+
+  const surfaceClass = isDark
+    ? 'border-white/10 bg-[#1F1C19] text-[#FFFDF9]'
+    : 'border-[#E4DDD0] bg-[#FFFDF9] text-[#171412]';
+
   const renderTimeGrid = (columns: Date[]) => (
-    <div className="flex flex-1 flex-col overflow-hidden rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs">
-      {/* Column Headers + All-Day Row */}
-      <div className="border-b border-[#E4DDD0] bg-[#FAF7F2]">
+    <div
+      className={`flex flex-1 flex-col overflow-hidden rounded-2xl border shadow-2xs ${surfaceClass}`}
+    >
+      <div
+        className={`border-b ${
+          isDark
+            ? 'border-white/10 bg-[#171412]'
+            : 'border-[#E4DDD0] bg-[#FAF7F2]'
+        }`}
+      >
         <div
           className="grid"
           style={{
             gridTemplateColumns: `64px repeat(${columns.length}, minmax(0, 1fr))`,
           }}
         >
-          <div className="flex items-end justify-center pb-2 font-mono text-[10px] text-[#8C8275]">
-            GMT+5:30
+          <div className="flex items-end justify-center pb-2 font-mono text-[9px] text-[#8C8275]">
+            {preferences.timezone.split('/')[1] ?? preferences.timezone}
           </div>
           {columns.map((col) => {
             const ymd = formatYMD(col);
@@ -240,10 +490,16 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             const allDayEvents = visibleEvents.filter(
               (e) => e.eventDate === ymd && e.isAllDay
             );
+            const dayTasks = tasks.filter(
+              (t) => t.dueDate === ymd && !t.completed
+            );
+
             return (
               <div
                 key={ymd}
-                className="border-l border-[#EFE9DE] px-1.5 py-2 text-center"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={() => handleDropOnSlot(ymd)}
+                className="border-l border-current/10 px-1.5 py-2 text-center"
               >
                 <div
                   className={`font-mono text-[10px] font-semibold ${
@@ -254,25 +510,36 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                 </div>
                 <div
                   className={`mx-auto mt-1 flex h-8 w-8 items-center justify-center rounded-full font-display text-sm font-bold ${
-                    isToday
-                      ? 'bg-[#E85D3F] text-white'
-                      : 'text-[#171412]'
+                    isToday ? 'bg-[#E85D3F] text-white' : ''
                   }`}
                 >
                   {col.getDate()}
                 </div>
-                {allDayEvents.length > 0 && (
+                {(allDayEvents.length > 0 || dayTasks.length > 0) && (
                   <div className="mt-1.5 space-y-1">
                     {allDayEvents.map((evt) => (
                       <button
                         key={evt.id}
                         type="button"
+                        draggable={canUpdate}
+                        onDragStart={() => {
+                          dragEventRef.current = evt;
+                        }}
                         onClick={() => setSelectedEvent(evt)}
                         className="block w-full truncate rounded px-1.5 py-0.5 text-left text-[10px] font-semibold text-white"
                         style={{ backgroundColor: getEventColor(evt) }}
                       >
                         {evt.title}
                       </button>
+                    ))}
+                    {dayTasks.map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center gap-1 truncate rounded border border-[#2A6F5B]/40 bg-[#E9F3EF] px-1.5 py-0.5 text-left text-[10px] font-medium text-[#1F5444]"
+                      >
+                        <CheckSquare className="h-2.5 w-2.5 shrink-0" />
+                        <span className="truncate">{t.title}</span>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -282,29 +549,26 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         </div>
       </div>
 
-      {/* Scrollable Hourly Grid */}
-      <div className="max-h-[620px] overflow-y-auto">
+      <div className="max-h-150 overflow-y-auto">
         <div
           className="relative grid"
           style={{
             gridTemplateColumns: `64px repeat(${columns.length}, minmax(0, 1fr))`,
-            height: `${HOURS.length * HOUR_HEIGHT}px`,
+            height: `${HOURS.length * hourHeight}px`,
           }}
         >
-          {/* Hour Labels */}
-          <div className="relative bg-[#FAF7F2]/60">
+          <div className="relative bg-black/2">
             {HOURS.map((h) => (
               <div
                 key={h}
                 className="pr-2 text-right font-mono text-[10px] text-[#8C8275]"
-                style={{ height: `${HOUR_HEIGHT}px` }}
+                style={{ height: `${hourHeight}px` }}
               >
-                <span className="-top-2 relative">{formatHourLabel(h)}</span>
+                <span className="relative -top-2">{formatHourLabel(h)}</span>
               </div>
             ))}
           </div>
 
-          {/* Day Columns */}
           {columns.map((col) => {
             const ymd = formatYMD(col);
             const isToday = ymd === todayYMD;
@@ -313,26 +577,28 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             );
 
             return (
-              <div
-                key={ymd}
-                className="relative border-l border-[#EFE9DE]"
-              >
-                {/* Hour Slot Click Targets */}
-                {HOURS.map((h) => (
-                  <div
-                    key={h}
-                    onClick={() => openCreateAtSlot(ymd, h)}
-                    className={`border-b border-[#EFE9DE]/80 ${
-                      canCreate ? 'cursor-pointer hover:bg-[#FAF7F2]/80' : ''
-                    }`}
-                    style={{ height: `${HOUR_HEIGHT}px` }}
-                  />
-                ))}
+              <div key={ymd} className="relative border-l border-current/10">
+                {HOURS.map((h) => {
+                  const slotMin = h * 60;
+                  const isWorking =
+                    slotMin >= workStartMin && slotMin < workEndMin;
+                  return (
+                    <div
+                      key={h}
+                      onClick={() => openCreateAtSlot(ymd, h)}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropOnSlot(ymd, h)}
+                      className={`border-b border-current/10 ${
+                        !isWorking ? 'bg-black/3' : ''
+                      } ${canCreate ? 'cursor-pointer hover:bg-[#E85D3F]/5' : ''}`}
+                      style={{ height: `${hourHeight}px` }}
+                    />
+                  );
+                })}
 
-                {/* Current Time Indicator */}
                 {isToday &&
                   nowTopPx >= 0 &&
-                  nowTopPx <= HOURS.length * HOUR_HEIGHT && (
+                  nowTopPx <= HOURS.length * hourHeight && (
                     <div
                       className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
                       style={{ top: `${nowTopPx}px` }}
@@ -342,7 +608,6 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                     </div>
                   )}
 
-                {/* Event Blocks */}
                 {dayTimedEvents.map((evt) => {
                   const startMin = timeToMinutes(evt.startTime);
                   const endMin = Math.max(
@@ -351,23 +616,26 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   );
                   const top = Math.max(
                     0,
-                    ((startMin - GRID_START_MINUTES) / 60) * HOUR_HEIGHT
+                    ((startMin - GRID_START_MINUTES) / 60) * hourHeight
                   );
                   const height = Math.max(
                     24,
-                    ((endMin - startMin) / 60) * HOUR_HEIGHT
+                    ((endMin - startMin) / 60) * hourHeight
                   );
                   const bg = getEventColor(evt);
 
                   return (
-                    <button
+                    <div
                       key={evt.id}
-                      type="button"
+                      draggable={canUpdate}
+                      onDragStart={() => {
+                        dragEventRef.current = evt;
+                      }}
                       onClick={(e) => {
                         e.stopPropagation();
                         setSelectedEvent(evt);
                       }}
-                      className="absolute left-1 right-1 z-10 overflow-hidden rounded-lg px-2 py-1 text-left text-white shadow-xs transition-transform hover:scale-[1.01] hover:shadow-md"
+                      className="group absolute left-1 right-1 z-10 cursor-pointer overflow-hidden rounded-lg px-2 py-1 text-left text-white shadow-xs transition-shadow hover:shadow-md"
                       style={{
                         top: `${top}px`,
                         height: `${height}px`,
@@ -381,7 +649,14 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                         {formatTimeDisplay(evt.startTime)} –{' '}
                         {formatTimeDisplay(evt.endTime)}
                       </p>
-                    </button>
+                      {canUpdate && (
+                        <div
+                          onMouseDown={(e) => handleStartResize(e, evt)}
+                          className="absolute bottom-0 left-0 right-0 h-2 cursor-ns-resize bg-black/0 group-hover:bg-white/25"
+                          title="Drag to resize duration"
+                        />
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -394,14 +669,16 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Google Calendar-Style Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] px-4 py-3 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Top Google Calendar Toolbar */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-2xs ${surfaceClass}`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setSidebarOpen((p) => !p)}
-            className="rounded-xl p-2 text-[#635B52] hover:bg-[#F2EDE4] hover:text-[#171412]"
-            aria-label="Toggle calendar sidebar"
+            className="rounded-xl p-2 text-[#8C8275] hover:text-[#E85D3F]"
+            aria-label="Toggle sidebar"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -409,16 +686,16 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           <button
             type="button"
             onClick={handleToday}
-            className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-1.5 text-xs font-semibold text-[#171412] transition-colors hover:bg-[#F2EDE4]"
+            className="rounded-xl border border-current/15 px-3 py-1.5 text-xs font-semibold hover:bg-[#E85D3F]/10"
           >
             Today
           </button>
 
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center">
             <button
               type="button"
               onClick={handlePrev}
-              className="rounded-lg p-1.5 text-[#635B52] hover:bg-[#F2EDE4] hover:text-[#171412]"
+              className="rounded-lg p-1.5 text-[#8C8275] hover:text-[#E85D3F]"
               aria-label="Previous"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -426,42 +703,73 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             <button
               type="button"
               onClick={handleNext}
-              className="rounded-lg p-1.5 text-[#635B52] hover:bg-[#F2EDE4] hover:text-[#171412]"
+              className="rounded-lg p-1.5 text-[#8C8275] hover:text-[#E85D3F]"
               aria-label="Next"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
 
-          <h2 className="font-display text-lg font-bold text-[#171412] sm:text-xl">
+          <h2 className="font-display text-lg font-bold sm:text-xl">
             {headerTitle}
           </h2>
+
+          {/* Jump to any date */}
+          <input
+            type="date"
+            value={formatYMD(currentDate)}
+            onChange={(e) => {
+              if (e.target.value) setCurrentDate(parseYMD(e.target.value));
+            }}
+            className="rounded-lg border border-current/15 bg-transparent px-2 py-1 font-mono text-[11px]"
+            aria-label="Jump to date"
+          />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Search Events */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Search */}
           <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C8275]" />
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8C8275]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search events..."
-              className="w-40 rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] py-1.5 pl-8 pr-3 text-xs text-[#171412] placeholder:text-[#8C8275] focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:outline-none sm:w-48"
+              className="w-36 rounded-xl border border-current/15 bg-transparent py-1.5 pl-8 pr-2.5 text-xs focus:border-[#E85D3F] focus:outline-none sm:w-44"
             />
           </div>
 
-          {/* Day / Week / Month / Year Switcher */}
-          <div className="flex items-center rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] p-1 text-xs font-semibold">
-            {(['day', 'week', 'month', 'year'] as CalendarView[]).map((v) => (
+          {/* Timezone quick selector */}
+          <div className="hidden items-center gap-1 rounded-xl border border-current/15 px-2 py-1 text-[11px] xl:flex">
+            <Globe className="h-3.5 w-3.5 text-[#8C8275]" />
+            <select
+              value={preferences.timezone}
+              onChange={(e) =>
+                onUpdatePreferences({ timezone: e.target.value })
+              }
+              className="bg-transparent font-mono text-[11px] focus:outline-none"
+            >
+              {TIMEZONES.map((tz) => (
+                <option key={tz.value} value={tz.value} className="text-black">
+                  {tz.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Views Switcher */}
+          <div className="flex flex-wrap items-center rounded-xl border border-current/15 p-1 text-xs font-semibold">
+            {(
+              ['day', 'week', 'month', 'year', 'schedule', 'custom'] as CalendarView[]
+            ).map((v) => (
               <button
                 key={v}
                 type="button"
                 onClick={() => setView(v)}
-                className={`rounded-lg px-2.5 py-1 capitalize transition-all ${
+                className={`rounded-lg px-2 py-1 capitalize transition-all ${
                   view === v
-                    ? 'bg-[#171412] text-[#FFFDF9] shadow-2xs'
-                    : 'text-[#635B52] hover:text-[#171412]'
+                    ? 'bg-[#E85D3F] text-white'
+                    : 'text-[#8C8275] hover:text-[#E85D3F]'
                 }`}
               >
                 {v}
@@ -469,49 +777,137 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             ))}
           </div>
 
-          {/* Notifications Toggle */}
+          {view === 'custom' && (
+            <select
+              value={customDaysCount}
+              onChange={(e) => setCustomDaysCount(Number(e.target.value))}
+              className="rounded-xl border border-current/15 bg-transparent px-2 py-1.5 text-xs font-semibold"
+            >
+              {[2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={n} className="text-black">
+                  {n} Days
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="rounded-xl border border-current/15 p-2 text-[#8C8275] hover:text-[#E85D3F]"
+            aria-label="Calendar settings and Google sync"
+            title="Settings & Google Sync"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+
           <button
             type="button"
             onClick={() => setNotificationsOpen((p) => !p)}
-            className={`relative rounded-xl border p-2 transition-colors ${
+            className={`relative rounded-xl border p-2 ${
               notificationsOpen
-                ? 'border-[#171412] bg-[#171412] text-[#FFFDF9]'
-                : 'border-[#E4DDD0] bg-[#FAF7F2] text-[#635B52] hover:text-[#171412]'
+                ? 'border-[#E85D3F] bg-[#E85D3F] text-white'
+                : 'border-current/15 text-[#8C8275] hover:text-[#E85D3F]'
             }`}
-            aria-label="Toggle notifications panel"
+            aria-label="Toggle notifications"
           >
             <Bell className="h-4 w-4" />
             {visibleEvents.length > 0 && (
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#E85D3F]" />
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#2A6F5B]" />
             )}
           </button>
         </div>
       </div>
 
-      {/* Main 3-Pane Google Calendar Body */}
+      {/* Conflict Warning or Undo Toast */}
+      {conflictWarning && (
+        <div className="flex items-center justify-between rounded-xl border border-[#F0DEC0] bg-[#FDF7EE] px-4 py-2.5 text-xs font-medium text-[#9A5814]">
+          <span className="inline-flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 text-[#D9822B]" />
+            {conflictWarning}
+          </span>
+          <button
+            type="button"
+            onClick={() => setConflictWarning(null)}
+            className="font-semibold underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {undoAction && (
+        <div className="flex items-center justify-between rounded-xl bg-[#171412] px-4 py-2.5 text-xs text-white shadow-md">
+          <span>{undoAction.label}</span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                const fn = undoAction.undo;
+                setUndoAction(null);
+                await fn();
+              }}
+              className="inline-flex items-center gap-1 font-semibold text-[#E85D3F] hover:underline"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Undo
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndoAction(null)}
+              className="text-[#8C8275]"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main 3-Pane Workspace */}
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
         {sidebarOpen && (
           <CalendarSidebar
             selectedDate={currentDate}
             todayYMD={todayYMD}
+            weekStartsOn={preferences.weekStartsOn}
             calendars={calendars}
             canCreate={canCreate}
+            showTasksPanel={tasksOpen}
+            isDark={isDark}
             onSelectDate={(d) => setCurrentDate(d)}
             onOpenCreate={() => openCreateAtSlot(formatYMD(currentDate), 9)}
-            onToggleCalendar={handleToggleCalendar}
-            onChangeCalendarColor={handleChangeCalendarColor}
+            onToggleCalendar={(id) => {
+              const cal = calendars.find((c) => c.id === id);
+              if (cal) void onToggleCalendar(cal);
+            }}
+            onChangeCalendarColor={(id, color) =>
+              void onChangeCalendarColor(id, color)
+            }
+            onOpenShareCalendar={(cal) => setShareCal(cal)}
+            onToggleTasksPanel={() => setTasksOpen((p) => !p)}
           />
         )}
 
-        {/* Center Calendar Grid */}
         <div className="min-w-0 flex-1">
           {view === 'day' && renderTimeGrid([currentDate])}
           {view === 'week' && renderTimeGrid(weekDays)}
+          {view === 'custom' && renderTimeGrid(customDays)}
 
           {view === 'month' && (
-            <div className="overflow-hidden rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs">
-              <div className="grid grid-cols-7 border-b border-[#E4DDD0] bg-[#FAF7F2]">
-                {WEEKDAYS_SHORT.map((d) => (
+            <div
+              className={`overflow-hidden rounded-2xl border shadow-2xs ${surfaceClass}`}
+            >
+              <div
+                className={`grid border-b border-current/10 ${
+                  preferences.hideWeekends ? 'grid-cols-5' : 'grid-cols-7'
+                }`}
+              >
+                {(preferences.hideWeekends
+                  ? ['MON', 'TUE', 'WED', 'THU', 'FRI']
+                  : preferences.weekStartsOn === 1
+                  ? ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+                  : WEEKDAYS_SHORT
+                ).map((d) => (
                   <div
                     key={d}
                     className="py-2.5 text-center font-mono text-[11px] font-semibold text-[#8C8275]"
@@ -520,7 +916,11 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="grid grid-cols-7">
+              <div
+                className={`grid ${
+                  preferences.hideWeekends ? 'grid-cols-5' : 'grid-cols-7'
+                }`}
+              >
                 {monthDays.map((day, idx) => {
                   const ymd = formatYMD(day);
                   const inMonth = day.getMonth() === currentDate.getMonth();
@@ -528,23 +928,24 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   const dayEvents = visibleEvents.filter(
                     (e) => e.eventDate === ymd
                   );
+                  const dayTasks = tasks.filter(
+                    (t) => t.dueDate === ymd && !t.completed
+                  );
 
                   return (
                     <div
                       key={idx}
                       onClick={() => openCreateAtSlot(ymd, 9)}
-                      className={`min-h-[108px] border-b border-r border-[#EFE9DE] p-1.5 transition-colors ${
-                        canCreate ? 'cursor-pointer hover:bg-[#FAF7F2]/80' : ''
-                      } ${!inMonth ? 'bg-[#FAF7F2]/50' : ''}`}
+                      onDragOver={(e) => e.preventDefault()}
+                      onDrop={() => handleDropOnSlot(ymd)}
+                      className={`min-h-26 border-b border-r border-current/10 p-1.5 ${
+                        canCreate ? 'cursor-pointer hover:bg-[#E85D3F]/5' : ''
+                      } ${!inMonth ? 'opacity-45' : ''}`}
                     >
                       <div className="flex justify-center">
                         <span
                           className={`flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs font-semibold ${
-                            isToday
-                              ? 'bg-[#E85D3F] text-white'
-                              : inMonth
-                              ? 'text-[#171412]'
-                              : 'text-[#C5BDB0]'
+                            isToday ? 'bg-[#E85D3F] text-white' : ''
                           }`}
                         >
                           {day.getDate()}
@@ -555,6 +956,10 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                           <button
                             key={evt.id}
                             type="button"
+                            draggable={canUpdate}
+                            onDragStart={() => {
+                              dragEventRef.current = evt;
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedEvent(evt);
@@ -566,8 +971,16 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                             {evt.title}
                           </button>
                         ))}
+                        {dayTasks.slice(0, 1).map((t) => (
+                          <div
+                            key={t.id}
+                            className="truncate rounded border border-[#2A6F5B]/40 bg-[#E9F3EF] px-1.5 py-0.5 text-[10px] font-medium text-[#1F5444]"
+                          >
+                            ✓ {t.title}
+                          </div>
+                        ))}
                         {dayEvents.length > 3 && (
-                          <p className="px-1 font-mono text-[10px] font-semibold text-[#635B52]">
+                          <p className="px-1 font-mono text-[10px] font-semibold text-[#8C8275]">
                             +{dayEvents.length - 3} more
                           </p>
                         )}
@@ -579,16 +992,63 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             </div>
           )}
 
+          {view === 'schedule' && (
+            <div className={`space-y-2 rounded-2xl border p-5 ${surfaceClass}`}>
+              <h3 className="font-display text-base font-bold">
+                Chronological Schedule
+              </h3>
+              {visibleEvents.length === 0 ? (
+                <p className="py-8 text-center text-sm text-[#8C8275]">
+                  No events match your current filters.
+                </p>
+              ) : (
+                visibleEvents.map((evt) => (
+                  <button
+                    key={evt.id}
+                    type="button"
+                    onClick={() => setSelectedEvent(evt)}
+                    className="flex w-full items-center justify-between rounded-xl border border-current/10 px-4 py-3 text-left transition-colors hover:bg-[#E85D3F]/5"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="h-3 w-3 rounded-full"
+                        style={{ backgroundColor: getEventColor(evt) }}
+                      />
+                      <div>
+                        <p className="text-sm font-semibold">{evt.title}</p>
+                        <p className="font-mono text-[11px] text-[#8C8275]">
+                          {evt.eventDate} ·{' '}
+                          {evt.isAllDay
+                            ? 'All Day'
+                            : `${formatTimeDisplay(
+                                evt.startTime
+                              )} – ${formatTimeDisplay(evt.endTime)}`}
+                          {evt.location && ` · ${evt.location}`}
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
+          )}
+
           {view === 'year' && (
-            <div className="grid grid-cols-1 gap-4 rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            <div
+              className={`grid grid-cols-1 gap-4 rounded-2xl border p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 ${surfaceClass}`}
+            >
               {MONTH_NAMES.map((mName, mIdx) => {
-                const days = getMonthGridDays(currentDate.getFullYear(), mIdx);
+                const days = getMonthGridDays(
+                  currentDate.getFullYear(),
+                  mIdx,
+                  preferences.weekStartsOn
+                );
                 return (
                   <div
                     key={mName}
-                    className="rounded-xl border border-[#EFE9DE] bg-[#FAF7F2]/50 p-3"
+                    className="rounded-xl border border-current/10 p-3"
                   >
-                    <h4 className="mb-2 font-display text-xs font-bold text-[#171412]">
+                    <h4 className="mb-2 font-display text-xs font-bold">
                       {mName}
                     </h4>
                     <div className="grid grid-cols-7 gap-y-1 text-center font-mono text-[10px]">
@@ -616,8 +1076,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                               isToday
                                 ? 'bg-[#E85D3F] font-bold text-white'
                                 : inM
-                                ? 'text-[#171412] hover:bg-[#E4DDD0]'
-                                : 'text-[#C5BDB0]'
+                                ? 'hover:bg-[#E85D3F]/15'
+                                : 'opacity-30'
                             }`}
                           >
                             {d.getDate()}
@@ -635,29 +1095,45 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           )}
         </div>
 
-        {/* Right Notifications Panel */}
+        <TasksPanel
+          isOpen={tasksOpen}
+          tasks={tasks}
+          isDark={isDark}
+          onClose={() => setTasksOpen(false)}
+          onCreateTask={onCreateTask}
+          onToggleTask={onToggleTask}
+          onDeleteTask={onDeleteTask}
+        />
+
         <NotificationsPanel
           isOpen={notificationsOpen}
           events={visibleEvents}
-          calendars={calendars}
+          calendars={calendars.map((c) => ({
+            ...c,
+            id: c.category,
+            label: c.name,
+            group: c.groupType === 'shared' ? 'other' : c.groupType,
+            visible: c.isVisible,
+          }))}
           onClose={() => setNotificationsOpen(false)}
           onSelectEvent={(evt) => setSelectedEvent(evt)}
         />
       </div>
 
-      {/* Event Details Popup */}
+      {/* Modals */}
       <EventDetailsModal
         event={selectedEvent}
         calendarColor={
           selectedEvent
-            ? calendarMap.get(selectedEvent.category)?.color ?? '#E85D3F'
+            ? calendarByCategory.get(selectedEvent.category)?.color ?? '#E85D3F'
             : '#E85D3F'
         }
         calendarLabel={
           selectedEvent
-            ? calendarMap.get(selectedEvent.category)?.label ?? 'Calendar'
+            ? calendarByCategory.get(selectedEvent.category)?.name ?? 'Calendar'
             : 'Calendar'
         }
+        canCreate={canCreate}
         canUpdate={canUpdate}
         canDelete={canDelete}
         onClose={() => setSelectedEvent(null)}
@@ -666,13 +1142,22 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           setEditingEvent(evt);
           setFormModalOpen(true);
         }}
-        onDelete={async (id) => {
+        onDuplicate={async (id) => {
           setSelectedEvent(null);
-          await onDeleteEvent(id);
+          await onDuplicateEvent(id);
+        }}
+        onDelete={async (id) => {
+          const evt = selectedEvent;
+          setSelectedEvent(null);
+          if (evt) await handleDeleteWithUndo(evt);
+          else await onDeleteEvent(id);
+        }}
+        onRsvp={async (eventId, status) => {
+          await onRsvpEvent(eventId, status);
+          setSelectedEvent(null);
         }}
       />
 
-      {/* Create / Edit Event Modal */}
       {formModalOpen && (
         <EventFormModal
           isOpen={formModalOpen}
@@ -681,10 +1166,28 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           initialStartTime={draftStartTime}
           initialEndTime={draftEndTime}
           calendars={calendars}
+          token={token}
           onClose={() => setFormModalOpen(false)}
           onSave={handleSaveEvent}
         />
       )}
+
+      <ShareCalendarModal
+        calendar={shareCal}
+        token={token}
+        onClose={() => setShareCal(null)}
+      />
+
+      <SettingsAndSyncModal
+        isOpen={settingsOpen}
+        preferences={preferences}
+        googleIntegration={googleIntegration}
+        token={token}
+        onClose={() => setSettingsOpen(false)}
+        onUpdatePreferences={onUpdatePreferences}
+        onImportIcsSuccess={onRefreshAll}
+        onGoogleSyncChange={onRefreshAll}
+      />
     </div>
   );
 };

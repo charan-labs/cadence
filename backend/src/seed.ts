@@ -29,7 +29,6 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'perm_users_read_admins',
     'perm_users_promote_admin',
     'perm_users_delete_admin',
-    'perm_permissions_manage_admin',
     'perm_events_read',
     'perm_events_create',
     'perm_events_update',

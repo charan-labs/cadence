@@ -1,59 +1,25 @@
+import type { DashboardEvent } from '../types/dashboard';
+
 export const CALENDAR_COLOR_SWATCHES = [
-  '#D9822B', // Marigold (College)
-  '#2B59C3', // Cerulean (Work)
-  '#2A6F5B', // Sage (Meetings)
-  '#E85D3F', // Terracotta (Personal)
-  '#7C3AED', // Violet
-  '#0D9488', // Teal
-  '#DB2777', // Berry
-  '#4F46E5', // Indigo
-  '#65A30D', // Olive
-  '#52525B', // Graphite
+  '#D9822B',
+  '#2B59C3',
+  '#2A6F5B',
+  '#E85D3F',
+  '#7C3AED',
+  '#0D9488',
+  '#DB2777',
+  '#4F46E5',
+  '#65A30D',
+  '#52525B',
 ];
 
-export const DEFAULT_CALENDARS = [
-  {
-    id: 'college' as const,
-    label: 'College Classes',
-    group: 'my' as const,
-    color: '#D9822B',
-    visible: true,
-  },
-  {
-    id: 'work' as const,
-    label: 'Work & Sprints',
-    group: 'my' as const,
-    color: '#2B59C3',
-    visible: true,
-  },
-  {
-    id: 'meetings' as const,
-    label: 'Team Meetings',
-    group: 'my' as const,
-    color: '#2A6F5B',
-    visible: true,
-  },
-  {
-    id: 'personal' as const,
-    label: 'Personal & Life',
-    group: 'my' as const,
-    color: '#E85D3F',
-    visible: true,
-  },
-  {
-    id: 'clubs' as const,
-    label: 'Campus Clubs',
-    group: 'other' as const,
-    color: '#7C3AED',
-    visible: true,
-  },
-  {
-    id: 'holidays' as const,
-    label: 'Academic Holidays',
-    group: 'other' as const,
-    color: '#0D9488',
-    visible: true,
-  },
+export const TIMEZONES = [
+  { value: 'Asia/Kolkata', label: 'IST (GMT+5:30)' },
+  { value: 'UTC', label: 'UTC (GMT+0)' },
+  { value: 'America/New_York', label: 'EST (GMT-5)' },
+  { value: 'America/Los_Angeles', label: 'PST (GMT-8)' },
+  { value: 'Europe/London', label: 'GMT/BST (London)' },
+  { value: 'Asia/Tokyo', label: 'JST (GMT+9)' },
 ];
 
 export function formatYMD(date: Date): string {
@@ -74,15 +40,21 @@ export function addDays(date: Date, days: number): Date {
   return copy;
 }
 
-export function startOfWeek(date: Date): Date {
+export function startOfWeek(date: Date, weekStartsOn: 0 | 1 = 0): Date {
   const copy = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-  copy.setDate(copy.getDate() - copy.getDay()); // Sunday start like Google Calendar
+  const day = copy.getDay();
+  const diff = (day - weekStartsOn + 7) % 7;
+  copy.setDate(copy.getDate() - diff);
   return copy;
 }
 
-export function getMonthGridDays(year: number, month: number): Date[] {
+export function getMonthGridDays(
+  year: number,
+  month: number,
+  weekStartsOn: 0 | 1 = 0
+): Date[] {
   const firstDay = new Date(year, month, 1);
-  const start = startOfWeek(firstDay);
+  const start = startOfWeek(firstDay, weekStartsOn);
   const days: Date[] = [];
   for (let i = 0; i < 42; i++) {
     days.push(addDays(start, i));
@@ -93,6 +65,13 @@ export function getMonthGridDays(year: number, month: number): Date[] {
 export function timeToMinutes(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
+}
+
+export function minutesToHHMM(totalMinutes: number): string {
+  const clamped = Math.max(0, Math.min(23 * 60 + 59, totalMinutes));
+  const h = String(Math.floor(clamped / 60)).padStart(2, '0');
+  const m = String(clamped % 60).padStart(2, '0');
+  return `${h}:${m}`;
 }
 
 export function formatHourLabel(hour: number): string {
@@ -109,4 +88,58 @@ export function formatTimeDisplay(hhmm: string): string {
   const suffix = h >= 12 ? 'PM' : 'AM';
   const h12 = h % 12 === 0 ? 12 : h % 12;
   return `${h12}:${m} ${suffix}`;
+}
+
+export function expandRecurringEvents(
+  events: DashboardEvent[],
+  rangeStartYMD: string,
+  rangeEndYMD: string
+): DashboardEvent[] {
+  const result: DashboardEvent[] = [];
+  const start = parseYMD(rangeStartYMD);
+  const end = parseYMD(rangeEndYMD);
+
+  for (const evt of events) {
+    if (!evt.recurrenceRule || evt.recurrenceRule === 'none') {
+      result.push(evt);
+      continue;
+    }
+
+    let cursor = parseYMD(evt.eventDate);
+    const interval = Math.max(1, evt.recurrenceInterval || 1);
+    let safety = 0;
+
+    while (cursor <= end && safety < 180) {
+      safety++;
+      if (cursor >= start) {
+        result.push({
+          ...evt,
+          eventDate: formatYMD(cursor),
+        });
+      }
+
+      if (evt.recurrenceRule === 'daily') {
+        cursor = addDays(cursor, interval);
+      } else if (evt.recurrenceRule === 'weekly') {
+        cursor = addDays(cursor, 7 * interval);
+      } else if (evt.recurrenceRule === 'monthly') {
+        cursor = new Date(
+          cursor.getFullYear(),
+          cursor.getMonth() + interval,
+          cursor.getDate()
+        );
+      } else if (evt.recurrenceRule === 'yearly') {
+        cursor = new Date(
+          cursor.getFullYear() + interval,
+          cursor.getMonth(),
+          cursor.getDate()
+        );
+      } else {
+        // custom interval in days
+        cursor = addDays(cursor, interval);
+      }
+    }
+  }
+
+  return result;
 }

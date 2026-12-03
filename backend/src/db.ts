@@ -60,7 +60,6 @@ export async function initDb(): Promise<void> {
     )
   `);
 
-  // Safely migrate existing users table if columns were added after initial creation
   const tableInfo = await db.execute('PRAGMA table_info(users)');
   const columns = new Set(tableInfo.rows.map((r) => String(r.name)));
 
@@ -81,18 +80,52 @@ export async function initDb(): Promise<void> {
     );
   }
 
+  // Dynamic Calendars
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS calendars (
+      id TEXT PRIMARY KEY,
+      owner_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL,
+      color TEXT NOT NULL,
+      group_type TEXT NOT NULL DEFAULT 'my',
+      is_visible INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  // Calendar Sharing & Permissions
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS calendar_shares (
+      id TEXT PRIMARY KEY,
+      calendar_id TEXT NOT NULL,
+      shared_with_user_id TEXT NOT NULL,
+      permission_level TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(calendar_id, shared_with_user_id)
+    )
+  `);
+
+  // Calendar Events
   await db.execute(`
     CREATE TABLE IF NOT EXISTS calendar_events (
       id TEXT PRIMARY KEY,
+      calendar_id TEXT NOT NULL DEFAULT '',
       title TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL,
+      event_type TEXT NOT NULL DEFAULT 'event',
       event_date TEXT NOT NULL,
       start_time TEXT NOT NULL,
       end_time TEXT NOT NULL,
       is_all_day INTEGER NOT NULL DEFAULT 0,
       color TEXT NOT NULL DEFAULT '',
       location TEXT NOT NULL DEFAULT '',
+      attachments_json TEXT NOT NULL DEFAULT '[]',
+      recurrence_rule TEXT NOT NULL DEFAULT 'none',
+      recurrence_interval INTEGER NOT NULL DEFAULT 1,
+      reminders_json TEXT NOT NULL DEFAULT '[10]',
+      google_event_id TEXT NOT NULL DEFAULT '',
       created_by TEXT NOT NULL,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -101,16 +134,83 @@ export async function initDb(): Promise<void> {
 
   const evtInfo = await db.execute('PRAGMA table_info(calendar_events)');
   const evtCols = new Set(evtInfo.rows.map((r) => String(r.name)));
-  if (!evtCols.has('is_all_day')) {
-    await db.execute(
-      'ALTER TABLE calendar_events ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 0'
-    );
+  const evtMigrations: Array<[string, string]> = [
+    ['calendar_id', "ALTER TABLE calendar_events ADD COLUMN calendar_id TEXT NOT NULL DEFAULT ''"],
+    ['event_type', "ALTER TABLE calendar_events ADD COLUMN event_type TEXT NOT NULL DEFAULT 'event'"],
+    ['is_all_day', 'ALTER TABLE calendar_events ADD COLUMN is_all_day INTEGER NOT NULL DEFAULT 0'],
+    ['color', "ALTER TABLE calendar_events ADD COLUMN color TEXT NOT NULL DEFAULT ''"],
+    ['attachments_json', "ALTER TABLE calendar_events ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'"],
+    ['recurrence_rule', "ALTER TABLE calendar_events ADD COLUMN recurrence_rule TEXT NOT NULL DEFAULT 'none'"],
+    ['recurrence_interval', 'ALTER TABLE calendar_events ADD COLUMN recurrence_interval INTEGER NOT NULL DEFAULT 1'],
+    ['reminders_json', "ALTER TABLE calendar_events ADD COLUMN reminders_json TEXT NOT NULL DEFAULT '[10]'"],
+    ['google_event_id', "ALTER TABLE calendar_events ADD COLUMN google_event_id TEXT NOT NULL DEFAULT ''"],
+  ];
+  for (const [col, sql] of evtMigrations) {
+    if (!evtCols.has(col)) {
+      await db.execute(sql);
+    }
   }
-  if (!evtCols.has('color')) {
-    await db.execute(
-      "ALTER TABLE calendar_events ADD COLUMN color TEXT NOT NULL DEFAULT ''"
-    );
-  }
+
+  // Event Participants & RSVP
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS event_participants (
+      id TEXT PRIMARY KEY,
+      event_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      UNIQUE(event_id, email)
+    )
+  `);
+
+  // Tasks & Personal Planning
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      notes TEXT NOT NULL DEFAULT '',
+      due_date TEXT NOT NULL,
+      due_time TEXT NOT NULL DEFAULT '',
+      reminder_minutes INTEGER NOT NULL DEFAULT 15,
+      completed INTEGER NOT NULL DEFAULT 0,
+      category TEXT NOT NULL DEFAULT 'personal',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+
+  // User Customization & Notification Preferences
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS user_preferences (
+      user_id TEXT PRIMARY KEY,
+      theme TEXT NOT NULL DEFAULT 'light',
+      week_starts_on INTEGER NOT NULL DEFAULT 0,
+      hide_weekends INTEGER NOT NULL DEFAULT 0,
+      show_declined INTEGER NOT NULL DEFAULT 1,
+      density TEXT NOT NULL DEFAULT 'comfortable',
+      working_hours_start TEXT NOT NULL DEFAULT '09:00',
+      working_hours_end TEXT NOT NULL DEFAULT '17:00',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+      browser_notifications INTEGER NOT NULL DEFAULT 1,
+      email_reminders INTEGER NOT NULL DEFAULT 1,
+      daily_agenda INTEGER NOT NULL DEFAULT 1,
+      weekly_agenda INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+
+  // Google Calendar Integration state
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS google_integrations (
+      user_id TEXT PRIMARY KEY,
+      google_email TEXT NOT NULL DEFAULT '',
+      access_token TEXT NOT NULL DEFAULT '',
+      calendar_id TEXT NOT NULL DEFAULT 'primary',
+      sync_enabled INTEGER NOT NULL DEFAULT 0,
+      last_synced_at TEXT NOT NULL DEFAULT '',
+      last_error TEXT NOT NULL DEFAULT ''
+    )
+  `);
 
   // Database-level permanent protection triggers for protected Developer accounts
   await db.execute(`

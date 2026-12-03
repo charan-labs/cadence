@@ -6,28 +6,129 @@ export type DashboardEventCategory =
   | 'clubs'
   | 'holidays';
 
+export type EventType =
+  | 'event'
+  | 'focus'
+  | 'out_of_office'
+  | 'working_location'
+  | 'appointment';
+
+export type RecurrenceRule =
+  | 'none'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom';
+
+export interface EventAttachment {
+  label: string;
+  url: string;
+}
+
+export interface EventParticipant {
+  id: string;
+  email: string;
+  status: 'pending' | 'accepted' | 'declined' | 'tentative';
+}
+
 export interface DashboardEvent {
   id: string;
+  calendarId: string;
   title: string;
   description: string;
   category: DashboardEventCategory;
+  eventType: EventType;
   eventDate: string;
   startTime: string;
   endTime: string;
   isAllDay: boolean;
   color: string;
   location: string;
+  attachments: EventAttachment[];
+  recurrenceRule: RecurrenceRule;
+  recurrenceInterval: number;
+  reminders: number[];
+  googleEventId: string;
+  participants: EventParticipant[];
   createdBy: string;
   createdAt: string;
   updatedAt: string;
 }
 
 export interface CalendarSource {
-  id: DashboardEventCategory;
-  label: string;
-  group: 'my' | 'other';
+  id: string;
+  ownerId: string;
+  name: string;
+  category: DashboardEventCategory;
   color: string;
-  visible: boolean;
+  groupType: 'my' | 'other' | 'shared';
+  isVisible: boolean;
+  permissionLevel: string;
+  sharedBy: string | null;
+}
+
+export interface CalendarShare {
+  id: string;
+  userId: string;
+  fullName: string;
+  email: string;
+  permissionLevel: 'view_only' | 'view_details' | 'make_changes' | 'manage_sharing';
+  createdAt: string;
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  notes: string;
+  dueDate: string;
+  dueTime: string;
+  reminderMinutes: number;
+  completed: boolean;
+  category: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserPreferences {
+  theme: 'light' | 'dark';
+  weekStartsOn: 0 | 1;
+  hideWeekends: boolean;
+  showDeclined: boolean;
+  density: 'comfortable' | 'compact';
+  workingHoursStart: string;
+  workingHoursEnd: string;
+  timezone: string;
+  browserNotifications: boolean;
+  emailReminders: boolean;
+  dailyAgenda: boolean;
+  weeklyAgenda: boolean;
+}
+
+export interface GoogleIntegration {
+  connected: boolean;
+  googleEmail: string;
+  calendarId: string;
+  syncEnabled: boolean;
+  lastSyncedAt: string;
+  lastError: string;
+}
+
+export interface DashboardAnalytics {
+  totalEvents: number;
+  todayEvents: number;
+  monthEvents: number;
+  byCategory: Record<string, number>;
+  totalTasks: number;
+  completedTasks: number;
+  recentEvents: Array<{
+    id: string;
+    title: string;
+    category: string;
+    eventDate: string;
+    startTime: string;
+    updatedAt: string;
+  }>;
 }
 
 export interface ManagedUser {
