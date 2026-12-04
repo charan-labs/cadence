@@ -18,6 +18,7 @@ import {
   type CalendarSource,
   type DashboardEvent,
   type DashboardEventCategory,
+  type Department,
   type EventAttachment,
   type EventType,
   type GoogleIntegration,
@@ -60,21 +61,28 @@ interface UndoAction {
 interface DashboardCalendarProps {
   events: DashboardEvent[];
   calendars: CalendarSource[];
+  departments: Department[];
   tasks: TaskItem[];
   preferences: UserPreferences;
   googleIntegration: GoogleIntegration;
   savedPresets: SavedFilterPreset[];
+  userId: string;
   userEmail: string;
+  userDepartment: string;
+  isCentralAdmin: boolean;
   token: string;
   canCreate: boolean;
+  canSubmit: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  canApprove: boolean;
   onCreateEvent: (
     payload: {
       calendarId: string;
       title: string;
       description: string;
       category: DashboardEventCategory;
+      department?: string;
       eventType: EventType;
       eventDate: string;
       startTime: string;
@@ -101,6 +109,11 @@ interface DashboardCalendarProps {
   }>;
   onDuplicateEvent: (id: string) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
+  onReviewEvent: (
+    eventId: string,
+    decision: 'approved' | 'rejected',
+    reason?: string
+  ) => Promise<void>;
   onRsvpEvent: (
     eventId: string,
     status: 'accepted' | 'declined' | 'tentative'
@@ -153,19 +166,26 @@ const INITIAL_TODAY_YMD = formatYMD(INITIAL_TODAY);
 export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   events,
   calendars,
+  departments,
   tasks,
   preferences,
   googleIntegration,
   savedPresets,
+  userId,
   userEmail,
+  userDepartment,
+  isCentralAdmin,
   token,
   canCreate,
+  canSubmit,
   canUpdate,
   canDelete,
+  canApprove,
   onCreateEvent,
   onUpdateEvent,
   onDuplicateEvent,
   onDeleteEvent,
+  onReviewEvent,
   onRsvpEvent,
   onCreateCalendar,
   onDeleteCalendar,
@@ -246,8 +266,39 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   }, []);
 
   const calendarByCategory = useMemo(
-    () => new Map(calendars.map((c) => [c.category, c])),
+    () =>
+      new Map(
+        calendars
+          .filter((c) => !c.isDepartmentCalendar)
+          .map((c) => [c.category, c])
+      ),
     [calendars]
+  );
+
+  const deptCalByName = useMemo(
+    () =>
+      new Map(
+        calendars
+          .filter((c) => c.isDepartmentCalendar && c.departmentName)
+          .map((c) => [c.departmentName!.toLowerCase(), c])
+      ),
+    [calendars]
+  );
+
+  const canCreateOrSubmit = canCreate || canSubmit;
+
+  const canModifyEvent = useCallback(
+    (evt: DashboardEvent) => {
+      if (isCentralAdmin) return true;
+      const isOwnDept =
+        (evt.department || '').toLowerCase() === userDepartment.toLowerCase();
+      if (canApprove && canUpdate && isOwnDept) return true;
+      if (evt.createdBy === userId && evt.approvalStatus === 'pending') {
+        return true;
+      }
+      return false;
+    },
+    [isCentralAdmin, canApprove, canUpdate, userDepartment, userId]
   );
 
   // Compute range for recurring event expansion
@@ -278,8 +329,12 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
     (sourceEvents: DashboardEvent[]) => {
       const q = searchQuery.trim().toLowerCase();
       return sourceEvents.filter((evt) => {
+        const deptCal = evt.department
+          ? deptCalByName.get(evt.department.toLowerCase())
+          : undefined;
+        if (deptCal && !deptCal.isVisible) return false;
         const cal = calendarByCategory.get(evt.category);
-        if (cal && !cal.isVisible) return false;
+        if (!deptCal && cal && !cal.isVisible) return false;
 
         if (!preferences.showDeclined) {
           const me = evt.participants.find(
@@ -335,6 +390,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
       });
     },
     [
+      deptCalByName,
       calendarByCategory,
       preferences.showDeclined,
       userEmail,
@@ -362,7 +418,12 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   );
 
   const getEventColor = (evt: DashboardEvent) =>
-    evt.color || calendarByCategory.get(evt.category)?.color || '#E85D3F';
+    evt.color ||
+    (evt.department
+      ? deptCalByName.get(evt.department.toLowerCase())?.color
+      : undefined) ||
+    calendarByCategory.get(evt.category)?.color ||
+    '#E85D3F';
 
   const handlePrev = () => {
     if (view === 'day') setCurrentDate((d) => addDays(d, -1));
@@ -419,7 +480,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   }, [view, currentDate]);
 
   const openCreateAtSlot = (ymd: string, hour = 9) => {
-    if (!canCreate) return;
+    if (!canCreateOrSubmit) return;
     const startH = String(hour).padStart(2, '0');
     const endH = String(Math.min(hour + 1, 23)).padStart(2, '0');
     setEditingEvent(null);
@@ -455,7 +516,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   const handleDropOnSlot = async (targetYMD: string, targetHour?: number) => {
     const evt = dragEventRef.current;
     dragEventRef.current = null;
-    if (!evt || !canUpdate) return;
+    if (!evt || !canModifyEvent(evt)) return;
 
     const prevDate = evt.eventDate;
     const prevStart = evt.startTime;
@@ -495,7 +556,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   ) => {
     e.stopPropagation();
     e.preventDefault();
-    if (!canUpdate || evt.isAllDay) return;
+    if (!canModifyEvent(evt) || evt.isAllDay) return;
 
     const startY = e.clientY;
     const origStartMin = timeToMinutes(evt.startTime);
@@ -934,7 +995,10 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                       }`}
                       style={{ backgroundColor: getEventColor(evt) }}
                     >
-                      <div className="wrap-break-word">{evt.title}</div>
+                      <div className="wrap-break-word">
+                        {evt.approvalStatus === 'pending' && '⏳ '}
+                        {evt.title}
+                      </div>
                       <div className="mt-0.5 font-mono text-[8.5px] font-medium tracking-tight opacity-90 print:text-[7.5px] print:leading-tight">
                         {evt.isAllDay
                           ? 'All day'
@@ -1204,7 +1268,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             weekStartsOn={preferences.weekStartsOn}
             calendars={calendars}
             eventDates={visibleEventDates}
-            canCreate={canCreate}
+            canCreate={canCreateOrSubmit}
             showTasksPanel={tasksOpen}
             isDark={isDark}
             onSelectDate={handleJumpToDate}
@@ -1452,9 +1516,30 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             ? calendarByCategory.get(selectedEvent.category)?.name ?? 'Calendar'
             : 'Calendar'
         }
-        canCreate={canCreate}
-        canUpdate={canUpdate}
-        canDelete={canDelete}
+        canCreate={
+          selectedEvent ? canModifyEvent(selectedEvent) && canCreate : false
+        }
+        canUpdate={selectedEvent ? canModifyEvent(selectedEvent) : false}
+        canDelete={
+          selectedEvent
+            ? isCentralAdmin ||
+              (canDelete &&
+                canApprove &&
+                selectedEvent.department.toLowerCase() ===
+                  userDepartment.toLowerCase()) ||
+              (selectedEvent.createdBy === userId &&
+                selectedEvent.approvalStatus === 'pending')
+            : false
+        }
+        canApprove={
+          selectedEvent
+            ? canApprove &&
+              (isCentralAdmin ||
+                selectedEvent.department.toLowerCase() ===
+                  userDepartment.toLowerCase())
+            : false
+        }
+        onReview={onReviewEvent}
         onClose={() => setSelectedEvent(null)}
         onEdit={(evt) => {
           setSelectedEvent(null);
@@ -1485,6 +1570,10 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           initialStartTime={draftStartTime}
           initialEndTime={draftEndTime}
           calendars={calendars}
+          departments={departments}
+          userDepartment={userDepartment}
+          isCentralAdmin={isCentralAdmin}
+          isSubmissionMode={!canCreate && canSubmit}
           token={token}
           onClose={() => setFormModalOpen(false)}
           onSave={handleSaveEvent}

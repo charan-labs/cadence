@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
 import { recordAuditLog } from '../audit';
-import type { AuthenticatedUser } from '../rbac';
+import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
 
 const DEFAULT_CALENDAR_SEED = [
   { name: 'College Classes', category: 'college', color: '#D9822B', groupType: 'my' },
@@ -76,7 +76,47 @@ export async function handleCalendarsRoutes(
       args: [actor.id],
     });
 
+    const deptRes = await db.execute(`
+      SELECT c.id, c.owner_id, c.name, c.category, c.color, c.is_visible,
+             c.department_id, c.created_at, d.name AS dept_name, d.code AS dept_code
+      FROM calendars c
+      LEFT JOIN departments d ON d.id = c.department_id
+      WHERE c.is_department_calendar = 1
+      ORDER BY d.name ASC, c.name ASC
+    `);
+
+    const centralAdmin = isCentralAdmin(actor);
+    const canApprove = hasPermission(actor, 'events:approve');
+    const canSubmit = hasPermission(actor, 'events:submit');
+
     const calendars = [
+      ...deptRes.rows.map((r) => {
+        const deptName = String(r.dept_name ?? r.name);
+        const isOwnDept =
+          deptName.toLowerCase() === actor.department.toLowerCase();
+        const permissionLevel = centralAdmin
+          ? 'owner'
+          : isOwnDept && canApprove
+          ? 'owner'
+          : isOwnDept && canSubmit
+          ? 'submit'
+          : 'view_only';
+        return {
+          id: String(r.id),
+          ownerId: String(r.owner_id),
+          name: String(r.name),
+          category: String(r.category),
+          color: String(r.color),
+          groupType: 'department' as const,
+          isVisible: Number(r.is_visible) === 1,
+          permissionLevel,
+          isDepartmentCalendar: true,
+          departmentId: String(r.department_id ?? ''),
+          departmentName: deptName,
+          sharedBy: null,
+          createdAt: String(r.created_at),
+        };
+      }),
       ...ownRes.rows.map((r) => ({
         id: String(r.id),
         ownerId: String(r.owner_id),
@@ -86,6 +126,9 @@ export async function handleCalendarsRoutes(
         groupType: String(r.group_type) as 'my' | 'other',
         isVisible: Number(r.is_visible) === 1,
         permissionLevel: 'owner',
+        isDepartmentCalendar: false,
+        departmentId: '',
+        departmentName: '',
         sharedBy: null,
         createdAt: String(r.created_at),
       })),
@@ -98,6 +141,9 @@ export async function handleCalendarsRoutes(
         groupType: 'shared' as const,
         isVisible: Number(r.is_visible) === 1,
         permissionLevel: String(r.permission_level),
+        isDepartmentCalendar: false,
+        departmentId: '',
+        departmentName: '',
         sharedBy: String(r.owner_name),
         createdAt: String(r.created_at),
       })),

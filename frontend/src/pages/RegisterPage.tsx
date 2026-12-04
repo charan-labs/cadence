@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
+import { CustomSelect } from '../components/ui/CustomPickers';
 import type { AuthResponse, AuthUser } from '../types/auth';
 
 interface RegisterPageProps {
@@ -16,11 +17,38 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 }) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [department, setDepartment] = useState('Computer Science');
+  const [deptOptions, setDeptOptions] = useState<string[]>([
+    'Computer Science',
+    'Electronics & Comm',
+    'Mechanical Eng',
+    'Civil Eng',
+    'Business & Mgmt',
+    'Sciences & Humanities',
+  ]);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/departments/public')
+      .then(async (r) => {
+        if (!r.ok) return;
+        const d = (await r.json()) as {
+          departments?: Array<{ name: string }>;
+        };
+        if (d.departments && d.departments.length > 0) {
+          const names = d.departments.map((x) => x.name);
+          setDeptOptions(names);
+          setDepartment((prev) => (names.includes(prev) ? prev : names[0]));
+        }
+      })
+      .catch(() => {
+        // fallback to default list
+      });
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,6 +75,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
         body: JSON.stringify({
           fullName: fullName.trim(),
           email: email.trim(),
+          department,
           password,
         }),
       });
@@ -128,6 +157,18 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
               onChange={(e) => setEmail(e.target.value)}
               placeholder="alex@university.edu"
               className="mt-1.5 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 text-sm text-[#171412] placeholder:text-[#A39A8E] focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]">
+              Department
+            </label>
+            <CustomSelect
+              value={department}
+              options={deptOptions.map((d) => ({ value: d, label: d }))}
+              onChange={setDepartment}
+              className="mt-1.5 w-full"
             />
           </div>
 

@@ -1,7 +1,7 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
 import { recordAuditLog } from '../audit';
-import { hasPermission, type AuthenticatedUser } from '../rbac';
+import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
 
 const VALID_CATEGORIES = new Set([
   'college',
@@ -143,12 +143,57 @@ function mapEventRow(
     googleEventId: String(r.google_event_id ?? ''),
     status: String(r.status ?? 'upcoming'),
     department: String(r.department ?? 'General'),
+    approvalStatus: String(r.approval_status ?? 'approved'),
+    reviewedBy: String(r.reviewed_by ?? ''),
+    reviewedAt: String(r.reviewed_at ?? ''),
+    rejectionReason: String(r.rejection_reason ?? ''),
     organizerName: String(r.organizer_name ?? ''),
     participants: participantsMap.get(id) ?? [],
     createdBy: String(r.created_by),
     createdAt: String(r.created_at),
     updatedAt: String(r.updated_at),
   };
+}
+
+function canViewEventRow(
+  actor: AuthenticatedUser,
+  r: Record<string, unknown>
+): boolean {
+  const approval = String(r.approval_status ?? 'approved');
+  if (approval === 'approved') return true;
+  if (isCentralAdmin(actor)) return true;
+  if (String(r.created_by) === actor.id) return true;
+  const evtDept = String(r.department ?? '').toLowerCase();
+  if (
+    hasPermission(actor, 'events:approve') &&
+    evtDept === actor.department.toLowerCase()
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function canMutateEventRow(
+  actor: AuthenticatedUser,
+  r: Record<string, unknown>
+): boolean {
+  if (isCentralAdmin(actor)) return true;
+  const evtDept = String(r.department ?? '').toLowerCase();
+  const isOwnDept = evtDept === actor.department.toLowerCase();
+  if (
+    isOwnDept &&
+    hasPermission(actor, 'events:approve') &&
+    hasPermission(actor, 'events:update')
+  ) {
+    return true;
+  }
+  if (
+    String(r.created_by) === actor.id &&
+    String(r.approval_status ?? 'approved') === 'pending'
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export async function handleEventsRoutes(
@@ -350,17 +395,19 @@ export async function handleEventsRoutes(
     const ids = res.rows.map((r) => String(r.id));
     const participantsMap = await getParticipantsMap(ids);
 
-    const events = res.rows.map((r) =>
-      mapEventRow(r as Record<string, unknown>, participantsMap)
-    );
+    const events = res.rows
+      .filter((r) => canViewEventRow(actor, r as Record<string, unknown>))
+      .map((r) => mapEventRow(r as Record<string, unknown>, participantsMap));
     return jsonResponse({ events });
   }
 
-  // Create event
+  // Create or submit event
   if (url.pathname === '/api/events' && req.method === 'POST') {
-    if (!hasPermission(actor, 'events:create')) {
+    const canCreateDirect = hasPermission(actor, 'events:create');
+    const canSubmitForApproval = hasPermission(actor, 'events:submit');
+    if (!canCreateDirect && !canSubmitForApproval) {
       return jsonResponse(
-        { error: 'Forbidden: missing events:create permission.' },
+        { error: 'Forbidden: missing events:create or events:submit permission.' },
         403
       );
     }
@@ -401,7 +448,37 @@ export async function handleEventsRoutes(
     const attachments = Array.isArray(body.attachments) ? body.attachments : [];
     const reminders = Array.isArray(body.reminders) ? body.reminders : [10];
     const status = body.status?.trim().toLowerCase() || 'upcoming';
-    const department = body.department?.trim() || 'General';
+    const requestedDept = body.department?.trim() || actor.department || 'General';
+    const centralAdmin = isCentralAdmin(actor);
+    if (
+      !centralAdmin &&
+      requestedDept.toLowerCase() !== actor.department.toLowerCase()
+    ) {
+      return jsonResponse(
+        {
+          error: `Forbidden: you can only create or submit events for your own department (${actor.department}).`,
+        },
+        403
+      );
+    }
+    const department = centralAdmin ? requestedDept : actor.department;
+    const approvalStatus = canCreateDirect ? 'approved' : 'pending';
+
+    let resolvedCalendarId = body.calendarId?.trim() ?? '';
+    if (!resolvedCalendarId) {
+      const deptCalRes = await db.execute({
+        sql: `
+          SELECT c.id FROM calendars c
+          JOIN departments d ON d.id = c.department_id
+          WHERE c.is_department_calendar = 1 AND LOWER(d.name) = LOWER(?)
+          LIMIT 1
+        `,
+        args: [department],
+      });
+      if (deptCalRes.rows[0]) {
+        resolvedCalendarId = String(deptCalRes.rows[0].id);
+      }
+    }
 
     if (title.length < 2) {
       return jsonResponse(
@@ -438,12 +515,12 @@ export async function handleEventsRoutes(
           id, calendar_id, title, description, category, event_type,
           event_date, start_time, end_time, is_all_day, color, location,
           attachments_json, recurrence_rule, recurrence_interval, reminders_json,
-          status, department, created_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          status, department, approval_status, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       args: [
         id,
-        body.calendarId ?? '',
+        resolvedCalendarId,
         title,
         description,
         category,
@@ -460,6 +537,7 @@ export async function handleEventsRoutes(
         JSON.stringify(reminders),
         status,
         department,
+        approvalStatus,
         actor.id,
         now,
         now,
@@ -506,7 +584,7 @@ export async function handleEventsRoutes(
       {
         event: {
           id,
-          calendarId: body.calendarId ?? '',
+          calendarId: resolvedCalendarId,
           title,
           description,
           category,
@@ -524,6 +602,10 @@ export async function handleEventsRoutes(
           googleEventId: '',
           status,
           department,
+          approvalStatus,
+          reviewedBy: '',
+          reviewedAt: '',
+          rejectionReason: '',
           organizerName: actor.fullName,
           participants,
           createdBy: actor.id,
@@ -635,15 +717,94 @@ export async function handleEventsRoutes(
     return jsonResponse({ participants: pMap.get(eventId) ?? [] });
   }
 
-  // Update event (Edit, Drag-and-Drop, Resize)
-  if (url.pathname.startsWith('/api/events/') && req.method === 'PATCH') {
-    if (!hasPermission(actor, 'events:update')) {
+  // Review (Approve / Reject) pending event
+  if (
+    url.pathname.startsWith('/api/events/') &&
+    url.pathname.endsWith('/review') &&
+    req.method === 'POST'
+  ) {
+    if (!hasPermission(actor, 'events:approve')) {
       return jsonResponse(
-        { error: 'Forbidden: missing events:update permission.' },
+        { error: 'Forbidden: missing events:approve permission.' },
         403
       );
     }
 
+    const eventId = url.pathname
+      .slice('/api/events/'.length, -'/review'.length)
+      .trim();
+    const existingRes = await db.execute({
+      sql: 'SELECT * FROM calendar_events WHERE id = ? LIMIT 1',
+      args: [eventId],
+    });
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      return jsonResponse({ error: 'Event not found.' }, 404);
+    }
+
+    const evtDept = String(existing.department ?? '').toLowerCase();
+    if (!isCentralAdmin(actor) && evtDept !== actor.department.toLowerCase()) {
+      return jsonResponse(
+        {
+          error: `Forbidden: you can only approve or reject events for your own department (${actor.department}).`,
+        },
+        403
+      );
+    }
+
+    const body = (await req.json()) as {
+      decision?: string;
+      reason?: string;
+    };
+    const decision = body.decision?.trim().toLowerCase() ?? '';
+    if (decision !== 'approved' && decision !== 'rejected') {
+      return jsonResponse(
+        { error: "Decision must be 'approved' or 'rejected'." },
+        400
+      );
+    }
+
+    const reason = decision === 'rejected' ? (body.reason?.trim() ?? '') : '';
+    const now = new Date().toISOString();
+
+    await db.execute({
+      sql: `
+        UPDATE calendar_events
+        SET approval_status = ?, reviewed_by = ?, reviewed_at = ?, rejection_reason = ?, updated_at = ?
+        WHERE id = ?
+      `,
+      args: [decision, actor.fullName, now, reason, now, eventId],
+    });
+
+    await recordAuditLog({
+      actorId: actor.id,
+      actorName: actor.fullName,
+      actorRole: actor.role,
+      actionType: decision === 'approved' ? 'event:approve' : 'event:reject',
+      targetType: 'event',
+      targetId: eventId,
+      targetLabel: String(existing.title),
+      previousValues: { approvalStatus: String(existing.approval_status ?? 'pending') },
+      updatedValues: { approvalStatus: decision, department: String(existing.department ?? ''), reason },
+    });
+
+    const updatedRes = await db.execute({
+      sql: `
+        SELECT e.*, COALESCE(u.full_name, 'System') AS organizer_name
+        FROM calendar_events e
+        LEFT JOIN users u ON u.id = e.created_by
+        WHERE e.id = ?
+      `,
+      args: [eventId],
+    });
+    const pMap = await getParticipantsMap([eventId]);
+    return jsonResponse({
+      event: mapEventRow(updatedRes.rows[0] as Record<string, unknown>, pMap),
+    });
+  }
+
+  // Update event (Edit, Drag-and-Drop, Resize)
+  if (url.pathname.startsWith('/api/events/') && req.method === 'PATCH') {
     const eventId = url.pathname.slice('/api/events/'.length).trim();
     const existingRes = await db.execute({
       sql: 'SELECT * FROM calendar_events WHERE id = ? LIMIT 1',
@@ -652,6 +813,12 @@ export async function handleEventsRoutes(
     const existing = existingRes.rows[0];
     if (!existing) {
       return jsonResponse({ error: 'Event not found.' }, 404);
+    }
+    if (!canMutateEventRow(actor, existing as Record<string, unknown>)) {
+      return jsonResponse(
+        { error: 'Forbidden: you can only edit events in your own department.' },
+        403
+      );
     }
 
     const body = (await req.json()) as {
@@ -814,19 +981,31 @@ export async function handleEventsRoutes(
 
   // Delete event
   if (url.pathname.startsWith('/api/events/') && req.method === 'DELETE') {
-    if (!hasPermission(actor, 'events:delete')) {
-      return jsonResponse(
-        { error: 'Forbidden: missing events:delete permission.' },
-        403
-      );
-    }
-
     const eventId = url.pathname.slice('/api/events/'.length).trim();
     const existingRes = await db.execute({
-      sql: 'SELECT title, category, event_date FROM calendar_events WHERE id = ? LIMIT 1',
+      sql: 'SELECT * FROM calendar_events WHERE id = ? LIMIT 1',
       args: [eventId],
     });
     const existing = existingRes.rows[0];
+    if (!existing) {
+      return jsonResponse({ error: 'Event not found.' }, 404);
+    }
+
+    const canDeleteOwnPending =
+      String(existing.created_by) === actor.id &&
+      String(existing.approval_status ?? 'approved') === 'pending';
+    const canDeleteDept =
+      hasPermission(actor, 'events:delete') &&
+      (isCentralAdmin(actor) ||
+        String(existing.department ?? '').toLowerCase() ===
+          actor.department.toLowerCase());
+
+    if (!canDeleteDept && !canDeleteOwnPending) {
+      return jsonResponse(
+        { error: 'Forbidden: you can only delete events on your own department calendar.' },
+        403
+      );
+    }
 
     await db.execute({
       sql: 'DELETE FROM event_participants WHERE event_id = ?',

@@ -52,6 +52,10 @@ export interface DashboardEvent {
   googleEventId: string;
   status: 'upcoming' | 'completed' | 'cancelled';
   department: string;
+  approvalStatus: 'pending' | 'approved' | 'rejected';
+  reviewedBy: string;
+  reviewedAt: string;
+  rejectionReason: string;
   organizerName: string;
   participants: EventParticipant[];
   createdBy: string;
@@ -146,15 +150,26 @@ export interface PersonSchedule {
   }>;
 }
 
+export interface Department {
+  id: string;
+  name: string;
+  code: string;
+  color: string;
+  createdAt: string;
+}
+
 export interface CalendarSource {
   id: string;
   ownerId: string;
   name: string;
   category: DashboardEventCategory;
   color: string;
-  groupType: 'my' | 'other' | 'shared';
+  groupType: 'my' | 'other' | 'shared' | 'department';
   isVisible: boolean;
   permissionLevel: string;
+  isDepartmentCalendar?: boolean;
+  departmentId?: string;
+  departmentName?: string;
   sharedBy: string | null;
 }
 
@@ -226,6 +241,7 @@ export interface ManagedUser {
   fullName: string;
   username: string | null;
   email: string;
+  department: string;
   roleId: string;
   role: string;
   roleRank: number;

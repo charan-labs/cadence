@@ -1,16 +1,18 @@
 import React, { useState } from 'react';
 import { Shield, Lock, Trash2, Users } from 'lucide-react';
-import type { ManagedUser } from '../types/dashboard';
+import type { Department, ManagedUser } from '../types/dashboard';
 import { CustomSelect } from './ui/CustomPickers';
 import { ConfirmDeleteModal } from './ui/ConfirmDeleteModal';
 
 interface UserManagementPanelProps {
   users: ManagedUser[];
+  departments: Department[];
   canPromoteSuperAdmin: boolean;
   canPromoteAdmin: boolean;
   canDeleteSuperAdmin: boolean;
   canDeleteAdmin: boolean;
   onChangeRole: (userId: string, roleName: string) => Promise<void>;
+  onChangeDepartment: (userId: string, department: string) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
 }
 
@@ -23,11 +25,13 @@ const ROLE_BADGE: Record<string, string> = {
 
 export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   users,
+  departments,
   canPromoteSuperAdmin,
   canPromoteAdmin,
   canDeleteSuperAdmin,
   canDeleteAdmin,
   onChangeRole,
+  onChangeDepartment,
   onDeleteUser,
 }) => {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
@@ -88,6 +92,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
             <thead>
               <tr className="border-b border-[#E4DDD0] bg-[#FAF7F2] font-mono text-[11px] uppercase tracking-wider text-[#635B52]">
                 <th className="px-5 py-3.5">User</th>
+                <th className="px-5 py-3.5">Department</th>
                 <th className="px-5 py-3.5">Role</th>
                 <th className="px-5 py-3.5">Change Role</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
@@ -116,6 +121,27 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                         {u.username ? `@${u.username} · ` : ''}
                         {u.email}
                       </div>
+                    </td>
+                    <td className="px-5 py-4">
+                      {departments.length > 0 && (canPromoteSuperAdmin || canPromoteAdmin) ? (
+                        <CustomSelect
+                          value={u.department || departments[0].name}
+                          options={departments.map((d) => ({
+                            value: d.name,
+                            label: `${d.name} (${d.code})`,
+                          }))}
+                          onChange={(nextDept) => {
+                            if (!isBusy && nextDept !== u.department) {
+                              void onChangeDepartment(u.id, nextDept);
+                            }
+                          }}
+                          className="w-48"
+                        />
+                      ) : (
+                        <span className="font-mono text-xs text-[#635B52]">
+                          {u.department || 'General'}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <span

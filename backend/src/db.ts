@@ -85,6 +85,17 @@ export async function initDb(): Promise<void> {
     );
   }
 
+  // College Departments
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS departments (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL UNIQUE,
+      color TEXT NOT NULL DEFAULT '#2B59C3',
+      created_at TEXT NOT NULL
+    )
+  `);
+
   // Dynamic Calendars
   await db.execute(`
     CREATE TABLE IF NOT EXISTS calendars (
@@ -95,9 +106,24 @@ export async function initDb(): Promise<void> {
       color TEXT NOT NULL,
       group_type TEXT NOT NULL DEFAULT 'my',
       is_visible INTEGER NOT NULL DEFAULT 1,
+      department_id TEXT NOT NULL DEFAULT '',
+      is_department_calendar INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     )
   `);
+
+  const calInfo = await db.execute('PRAGMA table_info(calendars)');
+  const calCols = new Set(calInfo.rows.map((r) => String(r.name)));
+  if (!calCols.has('department_id')) {
+    await db.execute(
+      "ALTER TABLE calendars ADD COLUMN department_id TEXT NOT NULL DEFAULT ''"
+    );
+  }
+  if (!calCols.has('is_department_calendar')) {
+    await db.execute(
+      'ALTER TABLE calendars ADD COLUMN is_department_calendar INTEGER NOT NULL DEFAULT 0'
+    );
+  }
 
   // Calendar Sharing & Permissions
   await db.execute(`
@@ -151,6 +177,10 @@ export async function initDb(): Promise<void> {
     ['google_event_id', "ALTER TABLE calendar_events ADD COLUMN google_event_id TEXT NOT NULL DEFAULT ''"],
     ['status', "ALTER TABLE calendar_events ADD COLUMN status TEXT NOT NULL DEFAULT 'upcoming'"],
     ['department', "ALTER TABLE calendar_events ADD COLUMN department TEXT NOT NULL DEFAULT 'General'"],
+    ['approval_status', "ALTER TABLE calendar_events ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'approved'"],
+    ['reviewed_by', "ALTER TABLE calendar_events ADD COLUMN reviewed_by TEXT NOT NULL DEFAULT ''"],
+    ['reviewed_at', "ALTER TABLE calendar_events ADD COLUMN reviewed_at TEXT NOT NULL DEFAULT ''"],
+    ['rejection_reason', "ALTER TABLE calendar_events ADD COLUMN rejection_reason TEXT NOT NULL DEFAULT ''"],
   ];
   for (const [col, sql] of evtMigrations) {
     if (!evtCols.has(col)) {

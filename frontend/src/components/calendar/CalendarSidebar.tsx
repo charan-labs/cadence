@@ -11,6 +11,7 @@ import {
   CheckSquare,
   Trash2,
   X,
+  Lock,
 } from 'lucide-react';
 import type {
   CalendarSource,
@@ -84,6 +85,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   const [miniMonth, setMiniMonth] = useState(
     () => new Date(selectedDate.getFullYear(), selectedDate.getMonth(), 1)
   );
+  const [deptOpen, setDeptOpen] = useState(true);
   const [myOpen, setMyOpen] = useState(true);
   const [otherOpen, setOtherOpen] = useState(true);
   const [sharedOpen, setSharedOpen] = useState(true);
@@ -339,6 +341,71 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
           })}
         </div>
       </div>
+
+      {/* Department Calendars */}
+      {calendars.some((c) => c.groupType === 'department') && (
+        <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>
+          <button
+            type="button"
+            onClick={() => setDeptOpen((p) => !p)}
+            className="flex w-full items-center justify-between text-left text-xs font-bold"
+          >
+            <span>Department Calendars</span>
+            {deptOpen ? (
+              <ChevronUp className="h-3.5 w-3.5 text-[#8C8275]" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5 text-[#8C8275]" />
+            )}
+          </button>
+
+          {deptOpen && (
+            <div className="mt-2.5 space-y-1.5">
+              {calendars
+                .filter((c) => c.groupType === 'department')
+                .map((cal) => {
+                  const isViewOnly = cal.permissionLevel === 'view_only';
+                  return (
+                    <div
+                      key={cal.id}
+                      className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 text-xs hover:bg-[#E85D3F]/5"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onToggleCalendar(cal.id)}
+                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                      >
+                        <span
+                          className="flex h-4 w-4 shrink-0 items-center justify-center rounded border text-white transition-colors"
+                          style={{
+                            backgroundColor: cal.isVisible
+                              ? cal.color
+                              : 'transparent',
+                            borderColor: cal.color,
+                          }}
+                        >
+                          {cal.isVisible && <Check className="h-3 w-3" />}
+                        </span>
+                        <span className="truncate font-medium">{cal.name}</span>
+                      </button>
+                      {isViewOnly ? (
+                        <span
+                          title="View-only access"
+                          className="shrink-0 text-[#8C8275]"
+                        >
+                          <Lock className="h-3 w-3" />
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded-full bg-[#FCEEE9] px-1.5 py-0.5 font-mono text-[9px] font-semibold text-[#B83B20]">
+                          {cal.permissionLevel === 'submit' ? 'Submit' : 'Edit'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Calendars List */}
       <div className={`rounded-2xl border p-4 shadow-2xs ${cardSurface}`}>

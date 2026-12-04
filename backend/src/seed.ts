@@ -18,9 +18,12 @@ const PERMISSIONS = [
   { id: 'perm_permissions_manage_all', key: 'permissions:manage:all', description: 'Manage permissions for all non-protected roles' },
   { id: 'perm_permissions_manage_admin', key: 'permissions:manage:admin', description: 'Manage Admin role permissions' },
   { id: 'perm_events_read', key: 'events:read', description: 'View calendar and scheduled events' },
-  { id: 'perm_events_create', key: 'events:create', description: 'Create new calendar events' },
+  { id: 'perm_events_submit', key: 'events:submit', description: 'Submit events for department coordinator approval' },
+  { id: 'perm_events_create', key: 'events:create', description: 'Create and publish calendar events directly' },
   { id: 'perm_events_update', key: 'events:update', description: 'Edit and update calendar events' },
   { id: 'perm_events_delete', key: 'events:delete', description: 'Delete calendar events' },
+  { id: 'perm_events_approve', key: 'events:approve', description: 'Approve or reject pending department event submissions' },
+  { id: 'perm_departments_manage', key: 'departments:manage', description: 'Create, edit, and delete college departments' },
   { id: 'perm_logs_read_all', key: 'logs:read:all', description: 'View complete system activity logs' },
   { id: 'perm_logs_read_admin', key: 'logs:read:admin', description: 'View administrative & event activity logs' },
 ];
@@ -33,18 +36,32 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'perm_users_delete_admin',
     'perm_logs_read_admin',
     'perm_events_read',
+    'perm_events_submit',
     'perm_events_create',
     'perm_events_update',
     'perm_events_delete',
+    'perm_events_approve',
+    'perm_departments_manage',
   ],
   role_admin: [
     'perm_events_read',
+    'perm_events_submit',
     'perm_events_create',
     'perm_events_update',
     'perm_events_delete',
+    'perm_events_approve',
   ],
-  role_user: ['perm_events_read'],
+  role_user: ['perm_events_read', 'perm_events_submit'],
 };
+
+const DEFAULT_DEPARTMENTS = [
+  { id: 'dept_cs', name: 'Computer Science', code: 'CS', color: '#2B59C3' },
+  { id: 'dept_ece', name: 'Electronics & Comm', code: 'ECE', color: '#D9822B' },
+  { id: 'dept_me', name: 'Mechanical Eng', code: 'ME', color: '#2A6F5B' },
+  { id: 'dept_ce', name: 'Civil Eng', code: 'CE', color: '#7C3AED' },
+  { id: 'dept_mba', name: 'Business & Mgmt', code: 'MBA', color: '#E85D3F' },
+  { id: 'dept_sh', name: 'Sciences & Humanities', code: 'SH', color: '#0D9488' },
+];
 
 const SAMPLE_EVENTS = [
   {
@@ -136,6 +153,29 @@ async function seed() {
     }
   }
 
+  // Seed default college departments & shared department calendars if empty
+  const existingDepts = await db.execute('SELECT COUNT(*) as cnt FROM departments');
+  if (Number(existingDepts.rows[0]?.cnt ?? 0) === 0) {
+    const now = new Date().toISOString();
+    for (const dept of DEFAULT_DEPARTMENTS) {
+      await db.execute({
+        sql: `
+          INSERT INTO departments (id, name, code, color, created_at)
+          VALUES (?, ?, ?, ?, ?)
+        `,
+        args: [dept.id, dept.name, dept.code, dept.color, now],
+      });
+      await db.execute({
+        sql: `
+          INSERT INTO calendars (
+            id, owner_id, name, category, color, group_type, is_visible, department_id, is_department_calendar, created_at
+          ) VALUES (?, 'system', ?, 'college', ?, 'other', 1, ?, 1, ?)
+        `,
+        args: [`cal_${dept.id}`, `${dept.name} (${dept.code})`, dept.color, dept.id, now],
+      });
+    }
+  }
+
   // Seed sample college & team events if empty
   const existingEvents = await db.execute('SELECT COUNT(*) as cnt FROM calendar_events');
   const eventCount = Number(existingEvents.rows[0]?.cnt ?? 0);
@@ -145,8 +185,8 @@ async function seed() {
       await db.execute({
         sql: `
           INSERT INTO calendar_events
-            (id, title, description, category, event_date, start_time, end_time, location, created_by, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'system', ?, ?)
+            (id, calendar_id, title, description, category, event_date, start_time, end_time, location, department, approval_status, created_by, created_at, updated_at)
+          VALUES (?, 'cal_dept_cs', ?, ?, ?, ?, ?, ?, ?, 'Computer Science', 'approved', 'system', ?, ?)
         `,
         args: [
           evt.id,

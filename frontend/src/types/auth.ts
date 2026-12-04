@@ -3,6 +3,7 @@ export interface AuthUser {
   fullName: string;
   username: string | null;
   email: string;
+  department: string;
   roleId: string;
   role: string;
   roleRank: number;

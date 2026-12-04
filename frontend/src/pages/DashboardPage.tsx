@@ -11,6 +11,8 @@ import {
   Loader2,
   History,
   UserCheck,
+  CheckSquare,
+  Building2,
 } from 'lucide-react';
 import type { AuthUser } from '../types/auth';
 import type {
@@ -18,6 +20,7 @@ import type {
   CalendarSource,
   DashboardAnalytics,
   DashboardEvent,
+  Department,
   GoogleIntegration,
   ManagedUser,
   PermissionDefinition,
@@ -32,6 +35,8 @@ import { PermissionsPanel } from '../components/PermissionsPanel';
 import { AnalyticsPanel } from '../components/calendar/AnalyticsPanel';
 import { ActivityLogsPanel } from '../components/ActivityLogsPanel';
 import { PeopleSchedulesPanel } from '../components/PeopleSchedulesPanel';
+import { ApprovalsPanel } from '../components/calendar/ApprovalsPanel';
+import { DepartmentsPanel } from '../components/DepartmentsPanel';
 
 interface DashboardPageProps {
   user: AuthUser;
@@ -42,6 +47,8 @@ interface DashboardPageProps {
 
 type DashboardTab =
   | 'calendar'
+  | 'approvals'
+  | 'departments'
   | 'people'
   | 'analytics'
   | 'logs'
@@ -87,10 +94,18 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const canReadLogs =
     user.permissions.includes('logs:read:all') ||
     user.permissions.includes('logs:read:admin');
+  const canApprove = user.permissions.includes('events:approve');
+  const canSubmit = user.permissions.includes('events:submit');
+  const canManageDepartments =
+    user.role === 'Developer' ||
+    user.role === 'Super Admin' ||
+    user.permissions.includes('departments:manage');
+  const isCentralAdmin = canManageDepartments;
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('calendar');
   const [events, setEvents] = useState<DashboardEvent[]>([]);
   const [calendars, setCalendars] = useState<CalendarSource[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>([]);
   const [preferences, setPreferences] =
@@ -138,6 +153,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               if (d && !cancelled) setCalendars(d.calendars);
             }
           ),
+          handleFetchJson<{ departments: Department[] }>(
+            '/api/departments'
+          ).then((d) => {
+            if (d && !cancelled) setDepartments(d.departments);
+          }),
           handleFetchJson<{ tasks: TaskItem[] }>('/api/tasks').then((d) => {
             if (d && !cancelled) setTasks(d.tasks);
           }),
@@ -453,6 +473,112 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setUsers((prev) => prev.map((u) => (u.id === userId ? data.user! : u)));
   };
 
+  const handleChangeDepartment = async (
+    userId: string,
+    department: string
+  ) => {
+    setError(null);
+    const res = await fetch(`/api/users/${userId}/department`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({ department }),
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? 'Failed to update user department.');
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, department } : u))
+    );
+  };
+
+  const handleReviewEvent = async (
+    eventId: string,
+    decision: 'approved' | 'rejected',
+    reason?: string
+  ) => {
+    setError(null);
+    const res = await fetch(`/api/events/${eventId}/review`, {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify({ decision, reason }),
+    });
+    const data = (await res.json()) as {
+      event?: DashboardEvent;
+      error?: string;
+    };
+    if (!res.ok || !data.event) {
+      setError(data.error ?? 'Failed to review event.');
+      return;
+    }
+    setEvents((prev) => prev.map((e) => (e.id === eventId ? data.event! : e)));
+  };
+
+  const handleCreateDepartment = async (payload: {
+    name: string;
+    code: string;
+    color: string;
+  }) => {
+    setError(null);
+    const res = await fetch('/api/departments', {
+      method: 'POST',
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      department?: Department;
+      error?: string;
+    };
+    if (!res.ok || !data.department) {
+      setError(data.error ?? 'Failed to create department.');
+      return;
+    }
+    setDepartments((prev) =>
+      [...prev, data.department!].sort((a, b) => a.name.localeCompare(b.name))
+    );
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleUpdateDepartment = async (
+    id: string,
+    payload: { name: string; code: string; color: string }
+  ) => {
+    setError(null);
+    const res = await fetch(`/api/departments/${id}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json()) as {
+      department?: Department;
+      error?: string;
+    };
+    if (!res.ok || !data.department) {
+      setError(data.error ?? 'Failed to update department.');
+      return;
+    }
+    setDepartments((prev) =>
+      prev.map((d) => (d.id === id ? data.department! : d))
+    );
+    setRefreshTick((t) => t + 1);
+  };
+
+  const handleDeleteDepartment = async (id: string) => {
+    setError(null);
+    const res = await fetch(`/api/departments/${id}`, {
+      method: 'DELETE',
+      headers: authHeaders,
+    });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(data.error ?? 'Failed to delete department.');
+      return;
+    }
+    setDepartments((prev) => prev.filter((d) => d.id !== id));
+    setRefreshTick((t) => t + 1);
+  };
+
   const handleDeleteUser = async (userId: string) => {
     setError(null);
     const res = await fetch(`/api/users/${userId}`, {
@@ -564,6 +690,38 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <span className="truncate">Calendar</span>
           </button>
 
+          {(canApprove || canSubmit) && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('approvals')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
+                activeTab === 'approvals'
+                  ? 'bg-[#E85D3F] text-white shadow-xs'
+                  : 'border border-current/15 hover:text-[#E85D3F]'
+              }`}
+            >
+              <CheckSquare className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate">
+                {canApprove ? 'Approvals' : 'Submissions'}
+              </span>
+            </button>
+          )}
+
+          {canManageDepartments && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('departments')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
+                activeTab === 'departments'
+                  ? 'bg-[#E85D3F] text-white shadow-xs'
+                  : 'border border-current/15 hover:text-[#E85D3F]'
+              }`}
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate">Departments</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setActiveTab('people')}
@@ -661,19 +819,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <DashboardCalendar
                 events={events}
                 calendars={calendars}
+                departments={departments}
                 tasks={tasks}
                 preferences={preferences}
                 googleIntegration={googleIntegration}
                 savedPresets={savedPresets}
+                userId={user.id}
                 userEmail={user.email}
+                userDepartment={user.department || 'Computer Science'}
+                isCentralAdmin={isCentralAdmin}
                 token={token}
                 canCreate={user.permissions.includes('events:create')}
+                canSubmit={canSubmit}
                 canUpdate={user.permissions.includes('events:update')}
                 canDelete={user.permissions.includes('events:delete')}
+                canApprove={canApprove}
                 onCreateEvent={handleCreateEvent}
                 onUpdateEvent={handleUpdateEvent}
                 onDuplicateEvent={handleDuplicateEvent}
                 onDeleteEvent={handleDeleteEvent}
+                onReviewEvent={handleReviewEvent}
                 onRsvpEvent={handleRsvpEvent}
                 onCreateCalendar={handleCreateCalendar}
                 onDeleteCalendar={handleDeleteCalendar}
@@ -687,6 +852,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 onSaveFilterPreset={handleSaveFilterPreset}
                 onDeleteFilterPreset={handleDeleteFilterPreset}
                 onRefreshAll={() => setRefreshTick((t) => t + 1)}
+              />
+            )}
+
+            {activeTab === 'approvals' && (canApprove || canSubmit) && (
+              <ApprovalsPanel
+                events={events}
+                currentUserId={user.id}
+                userDepartment={user.department || 'Computer Science'}
+                canApprove={canApprove}
+                isCentralAdmin={isCentralAdmin}
+                onReviewEvent={handleReviewEvent}
+                onSelectEvent={() => setActiveTab('calendar')}
+              />
+            )}
+
+            {activeTab === 'departments' && canManageDepartments && (
+              <DepartmentsPanel
+                departments={departments}
+                onCreateDepartment={handleCreateDepartment}
+                onUpdateDepartment={handleUpdateDepartment}
+                onDeleteDepartment={handleDeleteDepartment}
               />
             )}
 
@@ -708,6 +894,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {activeTab === 'users' && canReadUsers && (
               <UserManagementPanel
                 users={users}
+                departments={departments}
                 canPromoteSuperAdmin={user.permissions.includes(
                   'users:promote:super_admin'
                 )}
@@ -721,6 +908,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   'users:delete:admin'
                 )}
                 onChangeRole={handleChangeRole}
+                onChangeDepartment={handleChangeDepartment}
                 onDeleteUser={handleDeleteUser}
               />
             )}

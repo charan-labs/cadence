@@ -19,6 +19,10 @@ import { handleEventsRoutes } from './routes/events';
 import { handleTasksAndPrefsRoutes } from './routes/tasksAndPrefs';
 import { handleGoogleSyncRoutes } from './routes/googleSync';
 import { handleAuditAndPeopleRoutes } from './routes/auditAndPeople';
+import {
+  handleDepartmentsRoutes,
+  listAllDepartments,
+} from './routes/departments';
 import { recordAuditLog } from './audit';
 
 const PORT = Number(Bun.env.PORT ?? 3001);
@@ -52,6 +56,11 @@ const server = Bun.serve({
       }
     }
 
+    if (url.pathname === '/api/departments/public' && req.method === 'GET') {
+      const departments = await listAllDepartments();
+      return jsonResponse({ departments });
+    }
+
     // Register
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       try {
@@ -60,12 +69,14 @@ const server = Bun.serve({
           username?: string;
           email?: string;
           password?: string;
+          department?: string;
         };
 
         const fullName = body.fullName?.trim() ?? '';
         const email = body.email?.trim().toLowerCase() ?? '';
         const rawUsername = body.username?.trim().toLowerCase() ?? '';
         const password = body.password ?? '';
+        const department = body.department?.trim() || 'Computer Science';
 
         if (fullName.length < 2) {
           return jsonResponse(
@@ -128,8 +139,8 @@ const server = Bun.serve({
 
         await db.execute({
           sql: `
-            INSERT INTO users (id, full_name, username, email, password_hash, role_id, is_protected, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+            INSERT INTO users (id, full_name, username, email, password_hash, department, role_id, is_protected, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
           `,
           args: [
             id,
@@ -137,6 +148,7 @@ const server = Bun.serve({
             rawUsername || null,
             email,
             passwordHash,
+            department,
             roleId,
             createdAt,
           ],
@@ -284,14 +296,14 @@ const server = Bun.serve({
 
       const sql = canReadAll
         ? `
-          SELECT u.id, u.full_name, u.username, u.email, u.is_protected, u.created_at,
+          SELECT u.id, u.full_name, u.username, u.email, u.department, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
           ORDER BY r.rank DESC, u.created_at ASC
         `
         : `
-          SELECT u.id, u.full_name, u.username, u.email, u.is_protected, u.created_at,
+          SELECT u.id, u.full_name, u.username, u.email, u.department, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
@@ -305,6 +317,7 @@ const server = Bun.serve({
         fullName: String(r.full_name),
         username: r.username ? String(r.username) : null,
         email: String(r.email),
+        department: String(r.department ?? 'General'),
         roleId: String(r.role_id),
         role: String(r.role_name),
         roleRank: Number(r.role_rank),
@@ -312,6 +325,57 @@ const server = Bun.serve({
         createdAt: String(r.created_at),
       }));
       return jsonResponse({ users });
+    }
+
+    if (
+      url.pathname.startsWith('/api/users/') &&
+      url.pathname.endsWith('/department') &&
+      req.method === 'PATCH'
+    ) {
+      const actor = await authenticateRequest(req);
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
+
+      if (
+        !hasPermission(actor, 'departments:manage') &&
+        !hasPermission(actor, 'users:promote:admin')
+      ) {
+        return jsonResponse(
+          { error: 'Forbidden: insufficient permissions to assign departments.' },
+          403
+        );
+      }
+
+      const targetId = url.pathname
+        .slice('/api/users/'.length, -'/department'.length)
+        .trim();
+      const body = (await req.json()) as { department?: string };
+      const department = body.department?.trim() ?? '';
+      if (!department) {
+        return jsonResponse({ error: 'Department is required.' }, 400);
+      }
+
+      const targetSec = await getTargetUserSecurity(targetId);
+      if (!targetSec.exists) {
+        return jsonResponse({ error: 'User not found.' }, 404);
+      }
+
+      await db.execute({
+        sql: 'UPDATE users SET department = ? WHERE id = ?',
+        args: [department, targetId],
+      });
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        actionType: 'user:department',
+        targetType: 'user',
+        targetId,
+        targetLabel: department,
+        updatedValues: { department },
+      });
+
+      return jsonResponse({ ok: true, userId: targetId, department });
     }
 
     if (
@@ -608,6 +672,9 @@ const server = Bun.serve({
     if (!actor) {
       return jsonResponse({ error: 'Unauthorized.' }, 401);
     }
+
+    const deptRes = await handleDepartmentsRoutes(req, url, actor);
+    if (deptRes) return deptRes;
 
     const calRes = await handleCalendarsRoutes(req, url, actor);
     if (calRes) return calRes;

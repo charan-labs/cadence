@@ -13,6 +13,8 @@ import {
   Link as LinkIcon,
   ExternalLink,
   Users,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
 import type { DashboardEvent } from '../../types/dashboard';
 import { formatTimeDisplay, parseYMD } from '../../utils/calendarUtils';
@@ -24,10 +26,16 @@ interface EventDetailsModalProps {
   canCreate: boolean;
   canUpdate: boolean;
   canDelete: boolean;
+  canApprove: boolean;
   onClose: () => void;
   onEdit: (event: DashboardEvent) => void;
   onDuplicate: (id: string) => void;
   onDelete: (id: string) => void;
+  onReview?: (
+    eventId: string,
+    decision: 'approved' | 'rejected',
+    reason?: string
+  ) => Promise<void>;
   onRsvp: (
     eventId: string,
     status: 'accepted' | 'declined' | 'tentative'
@@ -41,10 +49,12 @@ export const EventDetailsModal: React.FC<EventDetailsModalProps> = ({
   canCreate,
   canUpdate,
   canDelete,
+  canApprove,
   onClose,
   onEdit,
   onDuplicate,
   onDelete,
+  onReview,
   onRsvp,
 }) => {
   if (!event) return null;
@@ -118,9 +128,26 @@ export const EventDetailsModal: React.FC<EventDetailsModalProps> = ({
             style={{ backgroundColor: displayColor }}
           />
           <div>
-            <span className="rounded-full bg-[#F2EDE4] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#635B52]">
-              {event.eventType.replace(/_/g, ' ')}
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded-full bg-[#F2EDE4] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase text-[#635B52]">
+                {event.eventType.replace(/_/g, ' ')}
+              </span>
+              {event.department && (
+                <span className="rounded-full border border-[#D4DFEE] bg-[#EBF0FA] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#1E4193]">
+                  {event.department}
+                </span>
+              )}
+              {event.approvalStatus === 'pending' && (
+                <span className="rounded-full border border-[#F0D3B4] bg-[#FDF4EB] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#9A5212]">
+                  Pending Approval
+                </span>
+              )}
+              {event.approvalStatus === 'rejected' && (
+                <span className="rounded-full border border-[#F3D2C9] bg-[#FCEEE9] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#B83B20]">
+                  Rejected
+                </span>
+              )}
+            </div>
             <h3 className="mt-1 font-display text-xl font-bold">
               {event.title}
             </h3>
@@ -139,6 +166,33 @@ export const EventDetailsModal: React.FC<EventDetailsModalProps> = ({
         </div>
 
         <div className="mt-5 space-y-3 border-t border-[#EFE9DE] pt-4 text-sm">
+          {canApprove &&
+            event.approvalStatus === 'pending' &&
+            onReview && (
+              <div className="flex items-center justify-between gap-2 rounded-xl border border-[#F0D3B4] bg-[#FDF4EB] p-3">
+                <span className="text-xs font-semibold text-[#9A5212]">
+                  Awaiting coordinator approval
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void onReview(event.id, 'approved')}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#2A6F5B] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#215747]"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Approve
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void onReview(event.id, 'rejected')}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#F3D2C9] bg-[#FCEEE9] px-2.5 py-1 text-xs font-semibold text-[#B83B20] hover:bg-[#F9DDD5]"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Reject
+                  </button>
+                </div>
+              </div>
+            )}
           {event.recurrenceRule !== 'none' && (
             <div className="flex items-center gap-3 text-xs text-[#635B52]">
               <Repeat className="h-4 w-4 text-[#8C8275]" />

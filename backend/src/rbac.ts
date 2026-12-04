@@ -5,6 +5,7 @@ export interface AuthenticatedUser {
   fullName: string;
   username: string | null;
   email: string;
+  department: string;
   roleId: string;
   role: string;
   roleRank: number;
@@ -23,6 +24,7 @@ export async function getUserWithPermissionsById(
         u.full_name,
         u.username,
         u.email,
+        u.department,
         u.role_id,
         u.is_protected,
         u.created_at,
@@ -56,6 +58,7 @@ export async function getUserWithPermissionsById(
     fullName: String(row.full_name),
     username: row.username ? String(row.username) : null,
     email: String(row.email),
+    department: String(row.department ?? 'General'),
     roleId: String(row.role_id),
     role: String(row.role_name),
     roleRank: Number(row.role_rank),
@@ -70,6 +73,14 @@ export function hasPermission(
   requiredPermission: string
 ): boolean {
   return user.permissions.includes(requiredPermission);
+}
+
+export function isCentralAdmin(user: AuthenticatedUser): boolean {
+  return (
+    user.role === 'Developer' ||
+    user.role === 'Super Admin' ||
+    hasPermission(user, 'departments:manage')
+  );
 }
 
 export async function getTargetUserSecurity(targetUserId: string): Promise<{

@@ -4,6 +4,7 @@ import type {
   CalendarSource,
   DashboardEvent,
   DashboardEventCategory,
+  Department,
   EventAttachment,
   EventType,
   RecurrenceRule,
@@ -22,6 +23,10 @@ interface EventFormModalProps {
   initialStartTime: string;
   initialEndTime: string;
   calendars: CalendarSource[];
+  departments: Department[];
+  userDepartment: string;
+  isCentralAdmin: boolean;
+  isSubmissionMode: boolean;
   token: string;
   onClose: () => void;
   onSave: (
@@ -30,6 +35,7 @@ interface EventFormModalProps {
       title: string;
       description: string;
       category: DashboardEventCategory;
+      department: string;
       eventType: EventType;
       eventDate: string;
       startTime: string;
@@ -62,11 +68,18 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   initialStartTime,
   initialEndTime,
   calendars,
+  departments,
+  userDepartment,
+  isCentralAdmin,
+  isSubmissionMode,
   token,
   onClose,
   onSave,
 }) => {
   const [title, setTitle] = useState(editingEvent?.title ?? '');
+  const [department, setDepartment] = useState(
+    editingEvent?.department || userDepartment || departments[0]?.name || 'Computer Science'
+  );
   const [category, setCategory] = useState<DashboardEventCategory>(
     editingEvent?.category ?? 'college'
   );
@@ -161,7 +174,13 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
       return;
     }
 
-    const matchingCal = calendars.find((c) => c.category === category);
+    const deptCal = calendars.find(
+      (c) =>
+        c.isDepartmentCalendar &&
+        c.departmentName?.toLowerCase() === department.toLowerCase()
+    );
+    const matchingCal =
+      deptCal ?? calendars.find((c) => c.category === category);
     setSaving(true);
     try {
       await onSave(
@@ -170,6 +189,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
           title: title.trim(),
           description: description.trim(),
           category,
+          department,
           eventType,
           eventDate,
           isAllDay,
@@ -213,8 +233,20 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
         </button>
 
         <h3 className="font-display text-xl font-bold">
-          {editingEvent ? 'Edit Event' : 'Create Event'}
+          {editingEvent
+            ? 'Edit Event'
+            : isSubmissionMode
+            ? 'Submit Event for Approval'
+            : 'Create Department Event'}
         </h3>
+
+        {isSubmissionMode && !editingEvent && (
+          <div className="mt-3 rounded-xl border border-[#F0D3B4] bg-[#FDF4EB] px-3.5 py-2.5 text-xs text-[#9A5212]">
+            Submitting to <strong>{department}</strong>. Your department
+            coordinator will review and approve this event before it appears to
+            all departments.
+          </div>
+        )}
 
         {error && (
           <p className="mt-3 rounded-xl border border-[#F3D2C9] bg-[#FCEEE9] px-3 py-2 text-xs font-medium text-[#B83B20]">
@@ -258,7 +290,26 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
+                Department
+              </label>
+              {isCentralAdmin && departments.length > 0 ? (
+                <CustomSelect
+                  value={department}
+                  onChange={setDepartment}
+                  options={departments.map((d) => ({
+                    value: d.name,
+                    label: `${d.name} (${d.code})`,
+                  }))}
+                />
+              ) : (
+                <div className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-semibold text-[#171412]">
+                  {department}
+                </div>
+              )}
+            </div>
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
                 Calendar
@@ -266,12 +317,17 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               <CustomSelect
                 value={category}
                 onChange={(val) => setCategory(val as DashboardEventCategory)}
-                options={calendars.map((c) => ({
-                  value: c.category,
-                  label: c.name,
-                }))}
+                options={calendars
+                  .filter((c) => !c.isDepartmentCalendar)
+                  .map((c) => ({
+                    value: c.category,
+                    label: c.name,
+                  }))}
               />
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
                 Date
@@ -530,7 +586,13 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               disabled={saving}
               className="rounded-xl bg-[#E85D3F] px-5 py-2 text-xs font-semibold text-white hover:bg-[#D44A2C]"
             >
-              {saving ? 'Saving...' : editingEvent ? 'Save Changes' : 'Save Event'}
+              {saving
+                ? 'Saving...'
+                : editingEvent
+                ? 'Save Changes'
+                : isSubmissionMode
+                ? 'Submit for Approval'
+                : 'Publish Event'}
             </button>
           </div>
         </form>
