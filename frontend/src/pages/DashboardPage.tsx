@@ -86,7 +86,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onBackHome,
   onLogout,
 }) => {
-  const canApprove = user.permissions.includes('events:approve');
+  const canManageDepartments =
+    user.role === 'Developer' ||
+    user.role === 'Super Admin' ||
+    user.permissions.includes('departments:manage');
+  const isCentralAdmin = canManageDepartments;
+  const canApprove =
+    (isCentralAdmin || user.role === 'Manager') &&
+    user.permissions.includes('events:approve');
   const canSubmit = user.permissions.includes('events:submit');
   const canReadUsers =
     user.permissions.includes('users:read:all') ||
@@ -99,11 +106,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     user.permissions.includes('logs:read:all') ||
     user.permissions.includes('logs:read:admin') ||
     canApprove;
-  const canManageDepartments =
-    user.role === 'Developer' ||
-    user.role === 'Super Admin' ||
-    user.permissions.includes('departments:manage');
-  const isCentralAdmin = canManageDepartments;
 
   const [activeTab, setActiveTab] = useState<DashboardTab>('calendar');
   const [events, setEvents] = useState<DashboardEvent[]>([]);

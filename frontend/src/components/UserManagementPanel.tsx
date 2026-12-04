@@ -30,8 +30,8 @@ const ROLE_DISPLAY: Record<string, string> = {
   Developer: 'Developer',
   'Super Admin': 'Super Admin (Mgmt)',
   Manager: 'Manager (HOD)',
-  Admin: 'Admin (Faculty/Coord)',
-  User: 'User (Student/Viewer)',
+  Admin: 'Admin (Coordinator / Faculty)',
+  User: 'User (Student / Viewer)',
 };
 
 export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({

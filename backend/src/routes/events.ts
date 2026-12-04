@@ -771,9 +771,12 @@ export async function handleEventsRoutes(
     url.pathname.endsWith('/review') &&
     req.method === 'POST'
   ) {
-    if (!hasPermission(actor, 'events:approve')) {
+    const canReviewAsHodOrAdmin =
+      isCentralAdmin(actor) ||
+      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'));
+    if (!canReviewAsHodOrAdmin) {
       return jsonResponse(
-        { error: 'Forbidden: missing events:approve permission.' },
+        { error: 'Forbidden: only the Department HOD (Manager) or Super Admin can approve events.' },
         403
       );
     }
