@@ -2,6 +2,7 @@ import { db } from '../db';
 import { jsonResponse } from '../http';
 import { recordAuditLog } from '../audit';
 import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
+import { sendNotification } from './notifications';
 
 const VALID_CATEGORIES = new Set([
   'college',
@@ -562,6 +563,29 @@ export async function handleEventsRoutes(
       },
     });
 
+    if (approvalStatus === 'pending') {
+      const hodsRes = await db.execute({
+        sql: `
+          SELECT u.id, u.email
+          FROM users u
+          JOIN roles r ON r.id = u.role_id
+          WHERE (r.name = 'Manager' AND LOWER(u.department) = LOWER(?))
+             OR r.name = 'Super Admin'
+        `,
+        args: [department],
+      });
+      for (const hod of hodsRes.rows) {
+        await sendNotification({
+          recipientUserId: String(hod.id),
+          recipientEmail: String(hod.email),
+          subject: `Event Pending HOD Approval: ${title}`,
+          message: `${actor.fullName} submitted "${title}" (${eventDate}) for ${department} approval.`,
+          type: 'approval',
+          relatedEventId: id,
+        });
+      }
+    }
+
     const participantEmails = Array.isArray(body.participantEmails)
       ? body.participantEmails.map((e) => e.trim().toLowerCase()).filter(Boolean)
       : [];
@@ -787,6 +811,30 @@ export async function handleEventsRoutes(
       previousValues: { approvalStatus: String(existing.approval_status ?? 'pending') },
       updatedValues: { approvalStatus: decision, department: String(existing.department ?? ''), reason },
     });
+
+    if (String(existing.created_by) && String(existing.created_by) !== 'system') {
+      const creatorRes = await db.execute({
+        sql: 'SELECT id, email FROM users WHERE id = ? LIMIT 1',
+        args: [String(existing.created_by)],
+      });
+      const creator = creatorRes.rows[0];
+      if (creator) {
+        await sendNotification({
+          recipientUserId: String(creator.id),
+          recipientEmail: String(creator.email),
+          subject:
+            decision === 'approved'
+              ? `Event Approved: ${String(existing.title)}`
+              : `Event Rejected: ${String(existing.title)}`,
+          message:
+            decision === 'approved'
+              ? `Your event "${String(existing.title)}" has been approved by ${actor.fullName} and published on the centralized college calendar.`
+              : `Your event "${String(existing.title)}" was rejected by ${actor.fullName}.${reason ? ` Reason: ${reason}` : ''}`,
+          type: 'approval',
+          relatedEventId: eventId,
+        });
+      }
+    }
 
     const updatedRes = await db.execute({
       sql: `

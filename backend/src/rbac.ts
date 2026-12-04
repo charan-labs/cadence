@@ -6,6 +6,8 @@ export interface AuthenticatedUser {
   username: string | null;
   email: string;
   department: string;
+  designation: string;
+  isVerified: boolean;
   roleId: string;
   role: string;
   roleRank: number;
@@ -25,6 +27,8 @@ export async function getUserWithPermissionsById(
         u.username,
         u.email,
         u.department,
+        u.designation,
+        u.is_verified,
         u.role_id,
         u.is_protected,
         u.created_at,
@@ -59,6 +63,8 @@ export async function getUserWithPermissionsById(
     username: row.username ? String(row.username) : null,
     email: String(row.email),
     department: String(row.department ?? 'General'),
+    designation: String(row.designation ?? 'Faculty'),
+    isVerified: Number(row.is_verified ?? 1) === 1,
     roleId: String(row.role_id),
     role: String(row.role_name),
     roleRank: Number(row.role_rank),

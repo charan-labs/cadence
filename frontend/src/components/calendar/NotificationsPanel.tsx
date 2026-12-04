@@ -1,12 +1,18 @@
 import React from 'react';
-import { Bell, X, Clock, MapPin } from 'lucide-react';
-import type { CalendarSource, DashboardEvent } from '../../types/dashboard';
+import { Bell, X, Clock, MapPin, Mail } from 'lucide-react';
+import type {
+  CalendarSource,
+  DashboardEvent,
+  EmailNotification,
+} from '../../types/dashboard';
 import { formatTimeDisplay } from '../../utils/calendarUtils';
 
 interface NotificationsPanelProps {
   isOpen: boolean;
   events: DashboardEvent[];
   calendars: CalendarSource[];
+  notifications: EmailNotification[];
+  onMarkAllRead: () => Promise<void>;
   onClose: () => void;
   onSelectEvent: (event: DashboardEvent) => void;
 }
@@ -15,6 +21,8 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
   isOpen,
   events,
   calendars,
+  notifications,
+  onMarkAllRead,
   onClose,
   onSelectEvent,
 }) => {
@@ -40,7 +48,52 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
         </button>
       </div>
 
-      <div className="mt-3 space-y-2.5">
+      <div className="mt-3 space-y-3">
+        {notifications.length > 0 && (
+          <div className="space-y-2 border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#B8AFA3]">
+                <Mail className="h-3 w-3 text-[#E85D3F]" />
+                Email Alerts
+              </span>
+              {notifications.some((n) => !n.isRead) && (
+                <button
+                  type="button"
+                  onClick={() => void onMarkAllRead()}
+                  className="font-mono text-[10px] font-semibold text-[#E85D3F] hover:underline"
+                >
+                  Mark read
+                </button>
+              )}
+            </div>
+            {notifications.slice(0, 4).map((n) => (
+              <div
+                key={n.id}
+                className={`rounded-xl border p-2.5 text-left ${
+                  n.isRead
+                    ? 'border-white/10 bg-white/5 opacity-75'
+                    : 'border-[#E85D3F]/40 bg-[#E85D3F]/10'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-[11px] font-semibold text-[#FFFDF9]">
+                    {n.subject}
+                  </span>
+                  <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#B8AFA3]">
+                    {n.emailStatus}
+                  </span>
+                </div>
+                <p className="mt-1 text-[10px] leading-relaxed text-[#D8D0C5]">
+                  {n.message}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#B8AFA3]">
+          Upcoming Event Reminders
+        </p>
         {upcoming.length === 0 ? (
           <p className="py-6 text-center text-xs text-[#8C8275]">
             No upcoming notifications.

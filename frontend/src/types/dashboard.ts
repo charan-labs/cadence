@@ -219,6 +219,31 @@ export interface GoogleIntegration {
   lastError: string;
 }
 
+export interface EmailNotification {
+  id: string;
+  recipientUserId: string;
+  recipientEmail: string;
+  subject: string;
+  message: string;
+  type: string;
+  relatedEventId: string;
+  isRead: boolean;
+  emailStatus: string;
+  createdAt: string;
+}
+
+export interface DepartmentReportRow {
+  department: string;
+  code: string;
+  color: string;
+  hodName: string;
+  totalEvents: number;
+  approvedEvents: number;
+  pendingEvents: number;
+  rejectedEvents: number;
+  memberCount: number;
+}
+
 export interface DashboardAnalytics {
   totalEvents: number;
   todayEvents: number;
@@ -234,6 +259,15 @@ export interface DashboardAnalytics {
     startTime: string;
     updatedAt: string;
   }>;
+  collegeSummary?: {
+    totalApproved: number;
+    totalPending: number;
+    totalRejected: number;
+    totalDepartments: number;
+    verifiedUsers: number;
+    pendingUsers: number;
+  };
+  departmentReports?: DepartmentReportRow[];
 }
 
 export interface ManagedUser {
@@ -242,6 +276,8 @@ export interface ManagedUser {
   username: string | null;
   email: string;
   department: string;
+  designation: string;
+  isVerified: boolean;
   roleId: string;
   role: string;
   roleRank: number;

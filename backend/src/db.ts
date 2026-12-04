@@ -84,6 +84,16 @@ export async function initDb(): Promise<void> {
       "ALTER TABLE users ADD COLUMN department TEXT NOT NULL DEFAULT 'General'"
     );
   }
+  if (!columns.has('designation')) {
+    await db.execute(
+      "ALTER TABLE users ADD COLUMN designation TEXT NOT NULL DEFAULT 'Faculty'"
+    );
+  }
+  if (!columns.has('is_verified')) {
+    await db.execute(
+      'ALTER TABLE users ADD COLUMN is_verified INTEGER NOT NULL DEFAULT 1'
+    );
+  }
 
   // College Departments
   await db.execute(`
@@ -246,6 +256,22 @@ export async function initDb(): Promise<void> {
       sync_enabled INTEGER NOT NULL DEFAULT 0,
       last_synced_at TEXT NOT NULL DEFAULT '',
       last_error TEXT NOT NULL DEFAULT ''
+    )
+  `);
+
+  // Email Notifications & Event Reminders Log
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      recipient_user_id TEXT NOT NULL,
+      recipient_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      message TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'info',
+      related_event_id TEXT NOT NULL DEFAULT '',
+      is_read INTEGER NOT NULL DEFAULT 0,
+      email_status TEXT NOT NULL DEFAULT 'sent',
+      created_at TEXT NOT NULL
     )
   `);
 

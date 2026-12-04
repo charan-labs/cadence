@@ -1,12 +1,23 @@
 import React from 'react';
-import { BarChart3, Calendar, CheckSquare, Clock } from 'lucide-react';
+import {
+  BarChart3,
+  Calendar,
+  CheckSquare,
+  Clock,
+  Download,
+  Building2,
+} from 'lucide-react';
 import type { DashboardAnalytics } from '../../types/dashboard';
 
 interface AnalyticsPanelProps {
   analytics: DashboardAnalytics | null;
+  token: string;
 }
 
-export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({ analytics }) => {
+export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
+  analytics,
+  token,
+}) => {
   if (!analytics) {
     return (
       <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-8 text-center text-sm text-[#635B52]">
@@ -14,6 +25,20 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({ analytics }) => 
       </div>
     );
   }
+
+  const handleExportCsv = async () => {
+    const res = await fetch('/api/reports/export', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return;
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'college-department-report.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const categories = Object.entries(analytics.byCategory);
   const maxCatCount = Math.max(1, ...categories.map(([, c]) => c));
@@ -65,6 +90,115 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({ analytics }) => 
           <p className="mt-1 text-xs text-[#8C8275]">Personal task progress</p>
         </div>
       </div>
+
+      {analytics.collegeSummary && (
+        <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-[#E85D3F]" />
+              <div>
+                <h3 className="font-display text-base font-bold text-[#171412]">
+                  College-Wide &amp; Department-Wise Reports
+                </h3>
+                <p className="text-xs text-[#635B52]">
+                  {analytics.collegeSummary.totalDepartments} departments ·{' '}
+                  {analytics.collegeSummary.verifiedUsers} verified users ·{' '}
+                  {analytics.collegeSummary.pendingUsers} pending verification
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleExportCsv()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#171412] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#2C2622]"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Report (CSV)
+            </button>
+          </div>
+
+          <div className="mt-4 grid grid-cols-3 gap-3 text-center">
+            <div className="rounded-xl border border-[#CBE2D8] bg-[#E9F3EF] p-3">
+              <p className="font-display text-2xl font-bold text-[#1F5444]">
+                {analytics.collegeSummary.totalApproved}
+              </p>
+              <p className="font-mono text-[10px] font-semibold uppercase text-[#1F5444]">
+                Approved &amp; Published
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#F0D3B4] bg-[#FDF4EB] p-3">
+              <p className="font-display text-2xl font-bold text-[#9A5212]">
+                {analytics.collegeSummary.totalPending}
+              </p>
+              <p className="font-mono text-[10px] font-semibold uppercase text-[#9A5212]">
+                Pending HOD Approval
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#F3D2C9] bg-[#FCEEE9] p-3">
+              <p className="font-display text-2xl font-bold text-[#B83B20]">
+                {analytics.collegeSummary.totalRejected}
+              </p>
+              <p className="font-mono text-[10px] font-semibold uppercase text-[#B83B20]">
+                Rejected
+              </p>
+            </div>
+          </div>
+
+          {analytics.departmentReports && analytics.departmentReports.length > 0 && (
+            <div className="mt-4 overflow-x-auto rounded-xl border border-[#EFE9DE]">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#EFE9DE] bg-[#FAF7F2] font-mono text-[10px] uppercase tracking-wider text-[#635B52]">
+                    <th className="px-4 py-2.5">Department</th>
+                    <th className="px-4 py-2.5">HOD (Manager)</th>
+                    <th className="px-4 py-2.5">Members</th>
+                    <th className="px-4 py-2.5">Approved</th>
+                    <th className="px-4 py-2.5">Pending</th>
+                    <th className="px-4 py-2.5">Rejected</th>
+                    <th className="px-4 py-2.5 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#EFE9DE]">
+                  {analytics.departmentReports.map((row) => (
+                    <tr key={row.code} className="hover:bg-[#FAF7F2]/60">
+                      <td className="px-4 py-2.5 font-semibold text-[#171412]">
+                        <span className="inline-flex items-center gap-2">
+                          <span
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: row.color }}
+                          />
+                          {row.department}{' '}
+                          <span className="font-mono text-[10px] text-[#8C8275]">
+                            ({row.code})
+                          </span>
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5 text-[#635B52]">
+                        {row.hodName}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono">
+                        {row.memberCount}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[#1F5444]">
+                        {row.approvedEvents}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[#9A5212]">
+                        {row.pendingEvents}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[#B83B20]">
+                        {row.rejectedEvents}
+                      </td>
+                      <td className="px-4 py-2.5 text-right font-mono font-semibold">
+                        {row.totalEvents}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">

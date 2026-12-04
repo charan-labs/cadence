@@ -19,6 +19,7 @@ import {
   type DashboardEvent,
   type DashboardEventCategory,
   type Department,
+  type EmailNotification,
   type EventAttachment,
   type EventType,
   type GoogleIntegration,
@@ -62,6 +63,7 @@ interface DashboardCalendarProps {
   events: DashboardEvent[];
   calendars: CalendarSource[];
   departments: Department[];
+  notifications: EmailNotification[];
   tasks: TaskItem[];
   preferences: UserPreferences;
   googleIntegration: GoogleIntegration;
@@ -114,6 +116,7 @@ interface DashboardCalendarProps {
     decision: 'approved' | 'rejected',
     reason?: string
   ) => Promise<void>;
+  onMarkAllNotificationsRead: () => Promise<void>;
   onRsvpEvent: (
     eventId: string,
     status: 'accepted' | 'declined' | 'tentative'
@@ -167,6 +170,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   events,
   calendars,
   departments,
+  notifications,
   tasks,
   preferences,
   googleIntegration,
@@ -186,6 +190,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   onDuplicateEvent,
   onDeleteEvent,
   onReviewEvent,
+  onMarkAllNotificationsRead,
   onRsvpEvent,
   onCreateCalendar,
   onDeleteCalendar,
@@ -1497,6 +1502,8 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
               group: c.groupType === 'shared' ? 'other' : c.groupType,
               visible: c.isVisible,
             }))}
+            notifications={notifications}
+            onMarkAllRead={onMarkAllNotificationsRead}
             onClose={() => setNotificationsOpen(false)}
             onSelectEvent={(evt) => setSelectedEvent(evt)}
           />

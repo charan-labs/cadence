@@ -4,6 +4,8 @@ export interface AuthUser {
   username: string | null;
   email: string;
   department: string;
+  designation: string;
+  isVerified: boolean;
   roleId: string;
   role: string;
   roleRank: number;

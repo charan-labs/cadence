@@ -298,26 +298,96 @@ export async function handleTasksAndPrefsRoutes(
     }
 
     const eventsRes = await db.execute(
-      'SELECT id, title, category, event_date, start_time, end_time, updated_at FROM calendar_events ORDER BY updated_at DESC'
+      'SELECT id, title, category, department, approval_status, event_date, start_time, end_time, updated_at FROM calendar_events ORDER BY updated_at DESC'
     );
     const tasksRes = await db.execute({
       sql: 'SELECT completed FROM tasks WHERE user_id = ?',
       args: [actor.id],
     });
+    const deptsRes = await db.execute(
+      'SELECT id, name, code, color FROM departments ORDER BY name ASC'
+    );
+    const usersRes = await db.execute(`
+      SELECT u.id, u.full_name, u.department, u.is_verified, r.name AS role_name
+      FROM users u
+      JOIN roles r ON r.id = u.role_id
+    `);
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const monthPrefix = todayStr.slice(0, 7);
 
     let todayCount = 0;
     let monthCount = 0;
+    let totalApproved = 0;
+    let totalPending = 0;
+    let totalRejected = 0;
     const byCategory: Record<string, number> = {};
+
+    const deptMap = new Map<
+      string,
+      {
+        department: string;
+        code: string;
+        color: string;
+        hodName: string;
+        totalEvents: number;
+        approvedEvents: number;
+        pendingEvents: number;
+        rejectedEvents: number;
+        memberCount: number;
+      }
+    >();
+
+    for (const d of deptsRes.rows) {
+      const name = String(d.name);
+      deptMap.set(name.toLowerCase(), {
+        department: name,
+        code: String(d.code),
+        color: String(d.color),
+        hodName: 'Unassigned',
+        totalEvents: 0,
+        approvedEvents: 0,
+        pendingEvents: 0,
+        rejectedEvents: 0,
+        memberCount: 0,
+      });
+    }
+
+    let verifiedUsers = 0;
+    let pendingUsers = 0;
+    for (const u of usersRes.rows) {
+      if (Number(u.is_verified ?? 1) === 1) verifiedUsers++;
+      else pendingUsers++;
+
+      const deptKey = String(u.department ?? '').toLowerCase();
+      const entry = deptMap.get(deptKey);
+      if (entry) {
+        entry.memberCount++;
+        if (String(u.role_name) === 'Manager') {
+          entry.hodName = String(u.full_name);
+        }
+      }
+    }
 
     for (const r of eventsRes.rows) {
       const d = String(r.event_date);
       const c = String(r.category);
+      const approval = String(r.approval_status ?? 'approved');
+      const deptKey = String(r.department ?? '').toLowerCase();
       if (d === todayStr) todayCount++;
       if (d.startsWith(monthPrefix)) monthCount++;
       byCategory[c] = (byCategory[c] ?? 0) + 1;
+      if (approval === 'approved') totalApproved++;
+      else if (approval === 'pending') totalPending++;
+      else if (approval === 'rejected') totalRejected++;
+
+      const entry = deptMap.get(deptKey);
+      if (entry) {
+        entry.totalEvents++;
+        if (approval === 'approved') entry.approvedEvents++;
+        else if (approval === 'pending') entry.pendingEvents++;
+        else if (approval === 'rejected') entry.rejectedEvents++;
+      }
     }
 
     const totalTasks = tasksRes.rows.length;
@@ -343,6 +413,61 @@ export async function handleTasksAndPrefsRoutes(
         totalTasks,
         completedTasks,
         recentEvents,
+        collegeSummary: {
+          totalApproved,
+          totalPending,
+          totalRejected,
+          totalDepartments: deptsRes.rows.length,
+          verifiedUsers,
+          pendingUsers,
+        },
+        departmentReports: Array.from(deptMap.values()),
+      },
+    });
+  }
+
+  if (url.pathname === '/api/reports/export' && req.method === 'GET') {
+    if (!hasPermission(actor, 'events:read')) {
+      return jsonResponse({ error: 'Forbidden.' }, 403);
+    }
+
+    const eventsRes = await db.execute(
+      'SELECT title, department, category, approval_status, event_date, start_time, end_time, location FROM calendar_events ORDER BY department ASC, event_date ASC'
+    );
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = [
+      'Department',
+      'Title',
+      'Category',
+      'Approval Status',
+      'Date',
+      'Start Time',
+      'End Time',
+      'Location',
+    ]
+      .map(esc)
+      .join(',');
+    const rows = eventsRes.rows.map((r) =>
+      [
+        r.department,
+        r.title,
+        r.category,
+        r.approval_status,
+        r.event_date,
+        r.start_time,
+        r.end_time,
+        r.location,
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const csv = '\uFEFF' + [header, ...rows].join('\r\n');
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="college-department-report.csv"',
+        'Access-Control-Allow-Origin': '*',
       },
     });
   }

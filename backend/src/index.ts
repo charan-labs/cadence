@@ -23,6 +23,10 @@ import {
   handleDepartmentsRoutes,
   listAllDepartments,
 } from './routes/departments';
+import {
+  handleNotificationsRoutes,
+  sendNotification,
+} from './routes/notifications';
 import { recordAuditLog } from './audit';
 
 const PORT = Number(Bun.env.PORT ?? 3001);
@@ -70,6 +74,7 @@ const server = Bun.serve({
           email?: string;
           password?: string;
           department?: string;
+          designation?: string;
         };
 
         const fullName = body.fullName?.trim() ?? '';
@@ -77,6 +82,7 @@ const server = Bun.serve({
         const rawUsername = body.username?.trim().toLowerCase() ?? '';
         const password = body.password ?? '';
         const department = body.department?.trim() || 'Computer Science';
+        const designation = body.designation?.trim() || 'Faculty';
 
         if (fullName.length < 2) {
           return jsonResponse(
@@ -139,8 +145,8 @@ const server = Bun.serve({
 
         await db.execute({
           sql: `
-            INSERT INTO users (id, full_name, username, email, password_hash, department, role_id, is_protected, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+            INSERT INTO users (id, full_name, username, email, password_hash, department, designation, is_verified, role_id, is_protected, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0, ?)
           `,
           args: [
             id,
@@ -149,6 +155,7 @@ const server = Bun.serve({
             email,
             passwordHash,
             department,
+            designation,
             roleId,
             createdAt,
           ],
@@ -167,19 +174,40 @@ const server = Bun.serve({
           targetType: 'user',
           targetId: user.id,
           targetLabel: `${user.fullName} (${user.email})`,
-          updatedValues: { role: user.role, email: user.email },
+          updatedValues: {
+            role: user.role,
+            email: user.email,
+            department,
+            designation,
+            isVerified: false,
+          },
         });
 
-        const { token, expiresAt } = await signToken({
-          sub: user.id,
-          email: user.email,
-          name: user.fullName,
-          roleId: user.roleId,
-          role: user.role,
-          permissions: user.permissions,
-        });
+        // Notify Super Admins / Developers of new user awaiting verification
+        const adminsRes = await db.execute(`
+          SELECT u.id, u.email
+          FROM users u
+          JOIN roles r ON r.id = u.role_id
+          WHERE r.name IN ('Super Admin', 'Developer') AND u.is_verified = 1
+        `);
+        for (const adm of adminsRes.rows) {
+          await sendNotification({
+            recipientUserId: String(adm.id),
+            recipientEmail: String(adm.email),
+            subject: 'New User Pending Verification',
+            message: `${fullName} (${designation}, ${department}) registered and is awaiting verification and role assignment.`,
+            type: 'verification',
+          });
+        }
 
-        return jsonResponse({ user, token, expiresAt }, 201);
+        return jsonResponse(
+          {
+            pendingVerification: true,
+            message:
+              'Account created! A Super Admin will verify your account and assign your role before you can sign in.',
+          },
+          201
+        );
       } catch (err) {
         console.error('Register error:', err);
         return jsonResponse(
@@ -210,7 +238,7 @@ const server = Bun.serve({
         }
 
         const result = await db.execute({
-          sql: 'SELECT id, password_hash FROM users WHERE email = ? OR username = ? LIMIT 1',
+          sql: 'SELECT id, password_hash, is_verified FROM users WHERE email = ? OR username = ? LIMIT 1',
           args: [identifier, identifier],
         });
 
@@ -225,6 +253,16 @@ const server = Bun.serve({
         );
         if (!isValid) {
           return jsonResponse({ error: 'Invalid credentials.' }, 401);
+        }
+
+        if (Number(row.is_verified ?? 1) === 0) {
+          return jsonResponse(
+            {
+              error:
+                'Your account is pending verification by the Super Admin. Please wait for approval.',
+            },
+            403
+          );
         }
 
         const user = await getUserWithPermissionsById(String(row.id));
@@ -296,19 +334,19 @@ const server = Bun.serve({
 
       const sql = canReadAll
         ? `
-          SELECT u.id, u.full_name, u.username, u.email, u.department, u.is_protected, u.created_at,
+          SELECT u.id, u.full_name, u.username, u.email, u.department, u.designation, u.is_verified, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
-          ORDER BY r.rank DESC, u.created_at ASC
+          ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
         `
         : `
-          SELECT u.id, u.full_name, u.username, u.email, u.department, u.is_protected, u.created_at,
+          SELECT u.id, u.full_name, u.username, u.email, u.department, u.designation, u.is_verified, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
-          WHERE r.name IN ('Admin', 'User') AND u.is_protected = 0
-          ORDER BY r.rank DESC, u.created_at ASC
+          WHERE r.name IN ('Manager', 'Admin', 'User') AND u.is_protected = 0
+          ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
         `;
 
       const res = await db.execute(sql);
@@ -318,6 +356,8 @@ const server = Bun.serve({
         username: r.username ? String(r.username) : null,
         email: String(r.email),
         department: String(r.department ?? 'General'),
+        designation: String(r.designation ?? 'Faculty'),
+        isVerified: Number(r.is_verified ?? 1) === 1,
         roleId: String(r.role_id),
         role: String(r.role_name),
         roleRank: Number(r.role_rank),
@@ -325,6 +365,85 @@ const server = Bun.serve({
         createdAt: String(r.created_at),
       }));
       return jsonResponse({ users });
+    }
+
+    if (
+      url.pathname.startsWith('/api/users/') &&
+      url.pathname.endsWith('/verify') &&
+      req.method === 'PATCH'
+    ) {
+      const actor = await authenticateRequest(req);
+      if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
+
+      if (
+        !hasPermission(actor, 'users:promote:admin') &&
+        !hasPermission(actor, 'users:promote:super_admin')
+      ) {
+        return jsonResponse(
+          { error: 'Forbidden: only Super Admin can verify user accounts.' },
+          403
+        );
+      }
+
+      const targetId = url.pathname
+        .slice('/api/users/'.length, -'/verify'.length)
+        .trim();
+      const targetUser = await getUserWithPermissionsById(targetId);
+      if (!targetUser) {
+        return jsonResponse({ error: 'User not found.' }, 404);
+      }
+
+      const body = (await req.json()) as {
+        roleName?: string;
+        department?: string;
+      };
+      const nextDept = body.department?.trim() || targetUser.department;
+      let nextRoleId = targetUser.roleId;
+      let nextRoleName = targetUser.role;
+
+      if (body.roleName?.trim()) {
+        const rRes = await db.execute({
+          sql: 'SELECT id, name, is_protected FROM roles WHERE name = ? LIMIT 1',
+          args: [body.roleName.trim()],
+        });
+        const rRow = rRes.rows[0];
+        if (rRow && Number(rRow.is_protected) !== 1) {
+          if (
+            String(rRow.name) !== 'Super Admin' ||
+            hasPermission(actor, 'users:promote:super_admin')
+          ) {
+            nextRoleId = String(rRow.id);
+            nextRoleName = String(rRow.name);
+          }
+        }
+      }
+
+      await db.execute({
+        sql: 'UPDATE users SET is_verified = 1, role_id = ?, department = ? WHERE id = ?',
+        args: [nextRoleId, nextDept, targetId],
+      });
+
+      await sendNotification({
+        recipientUserId: targetUser.id,
+        recipientEmail: targetUser.email,
+        subject: 'Your Cadence Account Has Been Verified',
+        message: `Welcome ${targetUser.fullName}! Your account is verified for ${nextDept} with role ${nextRoleName}. You can now sign in.`,
+        type: 'verification',
+      });
+
+      await recordAuditLog({
+        actorId: actor.id,
+        actorName: actor.fullName,
+        actorRole: actor.role,
+        actionType: 'user:verify',
+        targetType: 'user',
+        targetId,
+        targetLabel: `${targetUser.fullName} (${targetUser.email})`,
+        updatedValues: { isVerified: true, role: nextRoleName, department: nextDept },
+      });
+
+      const updated = await getUserWithPermissionsById(targetId);
+      return jsonResponse({ user: updated });
     }
 
     if (
@@ -433,7 +552,9 @@ const server = Bun.serve({
         );
       }
       if (
-        (targetRoleName === 'Admin' || targetRoleName === 'User') &&
+        (targetRoleName === 'Manager' ||
+          targetRoleName === 'Admin' ||
+          targetRoleName === 'User') &&
         !canPromoteAdmin &&
         !canPromoteSuperAdmin
       ) {
@@ -672,6 +793,9 @@ const server = Bun.serve({
     if (!actor) {
       return jsonResponse({ error: 'Unauthorized.' }, 401);
     }
+
+    const notifRes = await handleNotificationsRoutes(req, url, actor);
+    if (notifRes) return notifRes;
 
     const deptRes = await handleDepartmentsRoutes(req, url, actor);
     if (deptRes) return deptRes;

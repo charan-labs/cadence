@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
+import {
+  Eye,
+  EyeOff,
+  ArrowRight,
+  Loader2,
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
 import { AuthLayout } from '../components/AuthLayout';
 import { CustomSelect } from '../components/ui/CustomPickers';
 import type { AuthResponse, AuthUser } from '../types/auth';
@@ -17,6 +24,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 }) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [designation, setDesignation] = useState('Faculty');
   const [department, setDepartment] = useState('Computer Science');
   const [deptOptions, setDeptOptions] = useState<string[]>([
     'Computer Science',
@@ -30,6 +38,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -76,15 +85,31 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           fullName: fullName.trim(),
           email: email.trim(),
           department,
+          designation,
           password,
         }),
       });
 
       const data = (await res.json()) as Partial<AuthResponse> & {
+        pendingVerification?: boolean;
+        message?: string;
         error?: string;
       };
 
-      if (!res.ok || !data.user || !data.token) {
+      if (!res.ok) {
+        setError(data.error ?? 'Could not create your account.');
+        return;
+      }
+
+      if (data.pendingVerification) {
+        setPendingNotice(
+          data.message ??
+            'Account created! A Super Admin will verify your account and assign your role before you can sign in.'
+        );
+        return;
+      }
+
+      if (!data.user || !data.token) {
         setError(data.error ?? 'Could not create your account.');
         return;
       }
@@ -118,6 +143,22 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[#F3D2C9] bg-[#FCEEE9] px-3.5 py-3 text-xs font-medium text-[#B83B20]">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>{error}</span>
+          </div>
+        )}
+
+        {pendingNotice && (
+          <div className="mt-5 space-y-3 rounded-2xl border border-[#CBE2D8] bg-[#E9F3EF] p-4 text-xs text-[#1F5444]">
+            <div className="flex items-start gap-2.5 font-medium">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{pendingNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={onSwitchToLogin}
+              className="w-full rounded-xl bg-[#171412] py-2 font-semibold text-white hover:bg-[#2C2622]"
+            >
+              Go to Sign In
+            </button>
           </div>
         )}
 
@@ -160,16 +201,36 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]">
-              Department
-            </label>
-            <CustomSelect
-              value={department}
-              options={deptOptions.map((d) => ({ value: d, label: d }))}
-              onChange={setDepartment}
-              className="mt-1.5 w-full"
-            />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]">
+                Designation
+              </label>
+              <CustomSelect
+                value={designation}
+                options={[
+                  { value: 'Faculty', label: 'Faculty' },
+                  { value: 'Staff', label: 'Staff' },
+                  { value: 'Coordinator', label: 'Coordinator' },
+                  { value: 'HOD', label: 'HOD' },
+                  { value: 'Student', label: 'Student' },
+                ]}
+                onChange={setDesignation}
+                className="mt-1.5 w-full"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]">
+                Department
+              </label>
+              <CustomSelect
+                value={department}
+                options={deptOptions.map((d) => ({ value: d, label: d }))}
+                onChange={setDepartment}
+                align="right"
+                className="mt-1.5 w-full"
+              />
+            </div>
           </div>
 
           <div>

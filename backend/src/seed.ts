@@ -4,6 +4,7 @@ import { hashPassword } from './auth';
 const ROLES = [
   { id: 'role_developer', name: 'Developer', rank: 100, isProtected: 1 },
   { id: 'role_super_admin', name: 'Super Admin', rank: 75, isProtected: 0 },
+  { id: 'role_manager', name: 'Manager', rank: 65, isProtected: 0 },
   { id: 'role_admin', name: 'Admin', rank: 50, isProtected: 0 },
   { id: 'role_user', name: 'User', rank: 10, isProtected: 0 },
 ];
@@ -24,6 +25,7 @@ const PERMISSIONS = [
   { id: 'perm_events_delete', key: 'events:delete', description: 'Delete calendar events' },
   { id: 'perm_events_approve', key: 'events:approve', description: 'Approve or reject pending department event submissions' },
   { id: 'perm_departments_manage', key: 'departments:manage', description: 'Create, edit, and delete college departments' },
+  { id: 'perm_reports_read', key: 'reports:read', description: 'View department-wise and college-wide reports' },
   { id: 'perm_logs_read_all', key: 'logs:read:all', description: 'View complete system activity logs' },
   { id: 'perm_logs_read_admin', key: 'logs:read:admin', description: 'View administrative & event activity logs' },
 ];
@@ -42,16 +44,22 @@ const ROLE_PERMISSION_MAP: Record<string, string[]> = {
     'perm_events_delete',
     'perm_events_approve',
     'perm_departments_manage',
+    'perm_reports_read',
   ],
-  role_admin: [
+  role_manager: [
     'perm_events_read',
     'perm_events_submit',
     'perm_events_create',
     'perm_events_update',
     'perm_events_delete',
     'perm_events_approve',
+    'perm_reports_read',
   ],
-  role_user: ['perm_events_read', 'perm_events_submit'],
+  role_admin: [
+    'perm_events_read',
+    'perm_events_submit',
+  ],
+  role_user: ['perm_events_read'],
 };
 
 const DEFAULT_DEPARTMENTS = [

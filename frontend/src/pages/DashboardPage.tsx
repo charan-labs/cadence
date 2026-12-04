@@ -21,6 +21,7 @@ import type {
   DashboardAnalytics,
   DashboardEvent,
   Department,
+  EmailNotification,
   GoogleIntegration,
   ManagedUser,
   PermissionDefinition,
@@ -106,6 +107,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [events, setEvents] = useState<DashboardEvent[]>([]);
   const [calendars, setCalendars] = useState<CalendarSource[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [notifications, setNotifications] = useState<EmailNotification[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [savedPresets, setSavedPresets] = useState<SavedFilterPreset[]>([]);
   const [preferences, setPreferences] =
@@ -157,6 +159,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             '/api/departments'
           ).then((d) => {
             if (d && !cancelled) setDepartments(d.departments);
+          }),
+          handleFetchJson<{ notifications: EmailNotification[] }>(
+            '/api/notifications'
+          ).then((d) => {
+            if (d && !cancelled) setNotifications(d.notifications);
           }),
           handleFetchJson<{ tasks: TaskItem[] }>('/api/tasks').then((d) => {
             if (d && !cancelled) setTasks(d.tasks);
@@ -456,6 +463,31 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleDeleteFilterPreset = async (id: string) => {
     await fetch(`/api/filters/${id}`, { method: 'DELETE', headers: authHeaders });
     setSavedPresets((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleVerifyUser = async (userId: string) => {
+    setError(null);
+    const res = await fetch(`/api/users/${userId}/verify`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({}),
+    });
+    const data = (await res.json()) as { user?: ManagedUser; error?: string };
+    if (!res.ok || !data.user) {
+      setError(data.error ?? 'Failed to verify user.');
+      return;
+    }
+    setUsers((prev) => prev.map((u) => (u.id === userId ? data.user! : u)));
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    const res = await fetch('/api/notifications/read-all', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    if (res.ok) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    }
   };
 
   const handleChangeRole = async (userId: string, roleName: string) => {
@@ -820,6 +852,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 events={events}
                 calendars={calendars}
                 departments={departments}
+                notifications={notifications}
                 tasks={tasks}
                 preferences={preferences}
                 googleIntegration={googleIntegration}
@@ -839,6 +872,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 onDuplicateEvent={handleDuplicateEvent}
                 onDeleteEvent={handleDeleteEvent}
                 onReviewEvent={handleReviewEvent}
+                onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
                 onRsvpEvent={handleRsvpEvent}
                 onCreateCalendar={handleCreateCalendar}
                 onDeleteCalendar={handleDeleteCalendar}
@@ -888,7 +922,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
 
             {activeTab === 'analytics' && (
-              <AnalyticsPanel analytics={analytics} />
+              <AnalyticsPanel analytics={analytics} token={token} />
             )}
 
             {activeTab === 'users' && canReadUsers && (
@@ -907,6 +941,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 canDeleteAdmin={user.permissions.includes(
                   'users:delete:admin'
                 )}
+                onVerifyUser={handleVerifyUser}
                 onChangeRole={handleChangeRole}
                 onChangeDepartment={handleChangeDepartment}
                 onDeleteUser={handleDeleteUser}

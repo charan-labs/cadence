@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, Lock, Trash2, Users } from 'lucide-react';
+import { Shield, Lock, Trash2, Users, CheckCircle2 } from 'lucide-react';
 import type { Department, ManagedUser } from '../types/dashboard';
 import { CustomSelect } from './ui/CustomPickers';
 import { ConfirmDeleteModal } from './ui/ConfirmDeleteModal';
@@ -11,6 +11,7 @@ interface UserManagementPanelProps {
   canPromoteAdmin: boolean;
   canDeleteSuperAdmin: boolean;
   canDeleteAdmin: boolean;
+  onVerifyUser: (userId: string) => Promise<void>;
   onChangeRole: (userId: string, roleName: string) => Promise<void>;
   onChangeDepartment: (userId: string, department: string) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<void>;
@@ -19,8 +20,17 @@ interface UserManagementPanelProps {
 const ROLE_BADGE: Record<string, string> = {
   Developer: 'bg-[#171412] text-[#FFFDF9]',
   'Super Admin': 'bg-[#FCEEE9] text-[#B83B20] border border-[#F3D2C9]',
+  Manager: 'bg-[#FDF4EB] text-[#9A5212] border border-[#F0D3B4]',
   Admin: 'bg-[#EBF0FA] text-[#1E4193] border border-[#D4DFEE]',
   User: 'bg-[#F2EDE4] text-[#635B52] border border-[#E4DDD0]',
+};
+
+const ROLE_DISPLAY: Record<string, string> = {
+  Developer: 'Developer',
+  'Super Admin': 'Super Admin (Mgmt)',
+  Manager: 'Manager (HOD)',
+  Admin: 'Admin (Faculty/Coord)',
+  User: 'User (Student/Viewer)',
 };
 
 export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
@@ -30,6 +40,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   canPromoteAdmin,
   canDeleteSuperAdmin,
   canDeleteAdmin,
+  onVerifyUser,
   onChangeRole,
   onChangeDepartment,
   onDeleteUser,
@@ -39,9 +50,9 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
     useState<ManagedUser | null>(null);
 
   const assignableRoles = canPromoteSuperAdmin
-    ? ['Super Admin', 'Admin', 'User']
+    ? ['Super Admin', 'Manager', 'Admin', 'User']
     : canPromoteAdmin
-    ? ['Admin', 'User']
+    ? ['Manager', 'Admin', 'User']
     : [];
 
   const canDeleteTarget = (u: ManagedUser) => {
@@ -91,8 +102,9 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-[#E4DDD0] bg-[#FAF7F2] font-mono text-[11px] uppercase tracking-wider text-[#635B52]">
-                <th className="px-5 py-3.5">User</th>
+                <th className="px-5 py-3.5">User &amp; Designation</th>
                 <th className="px-5 py-3.5">Department</th>
+                <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5">Role</th>
                 <th className="px-5 py-3.5">Change Role</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
@@ -115,7 +127,10 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                   >
                     <td className="px-5 py-4">
                       <div className="font-semibold text-[#171412]">
-                        {u.fullName}
+                        {u.fullName}{' '}
+                        <span className="ml-1 rounded-full bg-[#FAF7F2] px-2 py-0.5 font-mono text-[10px] font-medium text-[#635B52] border border-[#E4DDD0]">
+                          {u.designation || 'Faculty'}
+                        </span>
                       </div>
                       <div className="font-mono text-xs text-[#8C8275]">
                         {u.username ? `@${u.username} · ` : ''}
@@ -144,11 +159,36 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       )}
                     </td>
                     <td className="px-5 py-4">
+                      {u.isVerified ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-[#CBE2D8] bg-[#E9F3EF] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#1F5444]">
+                          <CheckCircle2 className="h-3 w-3" />
+                          Verified
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={async () => {
+                            setBusyUserId(u.id);
+                            try {
+                              await onVerifyUser(u.id);
+                            } finally {
+                              setBusyUserId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#2A6F5B] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#215747] disabled:opacity-50"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Verify User
+                        </button>
+                      )}
+                    </td>
+                    <td className="px-5 py-4">
                       <span
                         className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${badgeClass}`}
                       >
                         {u.isProtected && <Lock className="h-3 w-3" />}
-                        {u.role}
+                        {ROLE_DISPLAY[u.role] ?? u.role}
                       </span>
                     </td>
                     <td className="px-5 py-4">
@@ -162,7 +202,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                           value={u.role}
                           options={assignableRoles.map((r) => ({
                             value: r,
-                            label: r,
+                            label: ROLE_DISPLAY[r] ?? r,
                           }))}
                           onChange={(nextRole) => {
                             if (!isBusy && nextRole !== u.role) {
