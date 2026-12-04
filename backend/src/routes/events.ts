@@ -463,7 +463,10 @@ export async function handleEventsRoutes(
       );
     }
     const department = centralAdmin ? requestedDept : actor.department;
-    const approvalStatus = canCreateDirect ? 'approved' : 'pending';
+    const canPublishDirectly =
+      centralAdmin ||
+      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'));
+    const approvalStatus = canPublishDirectly ? 'approved' : 'pending';
 
     let resolvedCalendarId = body.calendarId?.trim() ?? '';
     if (!resolvedCalendarId) {

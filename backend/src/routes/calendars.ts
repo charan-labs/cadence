@@ -52,30 +52,6 @@ export async function handleCalendarsRoutes(
   actor: AuthenticatedUser
 ): Promise<Response | null> {
   if (url.pathname === '/api/calendars' && req.method === 'GET') {
-    await ensureUserCalendars(actor.id);
-
-    const ownRes = await db.execute({
-      sql: `
-        SELECT id, owner_id, name, category, color, group_type, is_visible, created_at
-        FROM calendars
-        WHERE owner_id = ?
-        ORDER BY group_type ASC, created_at ASC
-      `,
-      args: [actor.id],
-    });
-
-    const sharedRes = await db.execute({
-      sql: `
-        SELECT c.id, c.owner_id, c.name, c.category, c.color, c.is_visible, c.created_at,
-               cs.permission_level, u.full_name AS owner_name
-        FROM calendar_shares cs
-        JOIN calendars c ON c.id = cs.calendar_id
-        JOIN users u ON u.id = c.owner_id
-        WHERE cs.shared_with_user_id = ?
-      `,
-      args: [actor.id],
-    });
-
     const deptRes = await db.execute(`
       SELECT c.id, c.owner_id, c.name, c.category, c.color, c.is_visible,
              c.department_id, c.created_at, d.name AS dept_name, d.code AS dept_code
@@ -89,65 +65,33 @@ export async function handleCalendarsRoutes(
     const canApprove = hasPermission(actor, 'events:approve');
     const canSubmit = hasPermission(actor, 'events:submit');
 
-    const calendars = [
-      ...deptRes.rows.map((r) => {
-        const deptName = String(r.dept_name ?? r.name);
-        const isOwnDept =
-          deptName.toLowerCase() === actor.department.toLowerCase();
-        const permissionLevel = centralAdmin
-          ? 'owner'
-          : isOwnDept && canApprove
-          ? 'owner'
-          : isOwnDept && canSubmit
-          ? 'submit'
-          : 'view_only';
-        return {
-          id: String(r.id),
-          ownerId: String(r.owner_id),
-          name: String(r.name),
-          category: String(r.category),
-          color: String(r.color),
-          groupType: 'department' as const,
-          isVisible: Number(r.is_visible) === 1,
-          permissionLevel,
-          isDepartmentCalendar: true,
-          departmentId: String(r.department_id ?? ''),
-          departmentName: deptName,
-          sharedBy: null,
-          createdAt: String(r.created_at),
-        };
-      }),
-      ...ownRes.rows.map((r) => ({
+    const calendars = deptRes.rows.map((r) => {
+      const deptName = String(r.dept_name ?? r.name);
+      const isOwnDept =
+        deptName.toLowerCase() === actor.department.toLowerCase();
+      const permissionLevel = centralAdmin
+        ? 'owner'
+        : isOwnDept && canApprove
+        ? 'owner'
+        : isOwnDept && canSubmit
+        ? 'submit'
+        : 'view_only';
+      return {
         id: String(r.id),
         ownerId: String(r.owner_id),
         name: String(r.name),
         category: String(r.category),
         color: String(r.color),
-        groupType: String(r.group_type) as 'my' | 'other',
+        groupType: 'department' as const,
         isVisible: Number(r.is_visible) === 1,
-        permissionLevel: 'owner',
-        isDepartmentCalendar: false,
-        departmentId: '',
-        departmentName: '',
+        permissionLevel,
+        isDepartmentCalendar: true,
+        departmentId: String(r.department_id ?? ''),
+        departmentName: deptName,
         sharedBy: null,
         createdAt: String(r.created_at),
-      })),
-      ...sharedRes.rows.map((r) => ({
-        id: String(r.id),
-        ownerId: String(r.owner_id),
-        name: `${String(r.name)} (${String(r.owner_name)})`,
-        category: String(r.category),
-        color: String(r.color),
-        groupType: 'shared' as const,
-        isVisible: Number(r.is_visible) === 1,
-        permissionLevel: String(r.permission_level),
-        isDepartmentCalendar: false,
-        departmentId: '',
-        departmentName: '',
-        sharedBy: String(r.owner_name),
-        createdAt: String(r.created_at),
-      })),
-    ];
+      };
+    });
 
     return jsonResponse({ calendars });
   }

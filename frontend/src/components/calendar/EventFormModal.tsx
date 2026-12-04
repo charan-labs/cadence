@@ -290,41 +290,27 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
             ))}
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
-                Department
-              </label>
-              {isCentralAdmin && departments.length > 0 ? (
-                <CustomSelect
-                  value={department}
-                  onChange={setDepartment}
-                  options={departments.map((d) => ({
-                    value: d.name,
-                    label: `${d.name} (${d.code})`,
-                  }))}
-                />
-              ) : (
-                <div className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-semibold text-[#171412]">
-                  {department}
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
-                Calendar
-              </label>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
+              Department Calendar
+            </label>
+            {isCentralAdmin && departments.length > 0 ? (
               <CustomSelect
-                value={category}
-                onChange={(val) => setCategory(val as DashboardEventCategory)}
-                options={calendars
-                  .filter((c) => !c.isDepartmentCalendar)
-                  .map((c) => ({
-                    value: c.category,
-                    label: c.name,
-                  }))}
+                value={department}
+                onChange={(val) => {
+                  setDepartment(val);
+                  setCategory('college');
+                }}
+                options={departments.map((d) => ({
+                  value: d.name,
+                  label: `${d.name} (${d.code})`,
+                }))}
               />
-            </div>
+            ) : (
+              <div className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-semibold text-[#171412]">
+                {department}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

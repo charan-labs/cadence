@@ -430,6 +430,17 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
     calendarByCategory.get(evt.category)?.color ||
     '#E85D3F';
 
+  const deptCodeByName = useMemo(
+    () => new Map(departments.map((d) => [d.name.toLowerCase(), d.code])),
+    [departments]
+  );
+
+  const getDeptLabel = (evt: DashboardEvent) => {
+    const dept = (evt.department || '').trim();
+    if (!dept) return '';
+    return deptCodeByName.get(dept.toLowerCase()) || dept;
+  };
+
   const handlePrev = () => {
     if (view === 'day') setCurrentDate((d) => addDays(d, -1));
     else if (view === 'week') setCurrentDate((d) => addDays(d, -7));
@@ -847,6 +858,11 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                       }}
                     >
                       <p className="truncate text-[11px] font-bold leading-tight">
+                        {getDeptLabel(evt) && (
+                          <span className="mr-1 rounded bg-black/20 px-1 py-0.5 font-mono text-[8.5px] uppercase tracking-wider">
+                            {getDeptLabel(evt)}
+                          </span>
+                        )}
                         {evt.title}
                       </p>
                       <p className="truncate font-mono text-[9px] opacity-90">
@@ -999,11 +1015,25 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                         evtIdx >= 3 ? 'hidden print:block' : 'block'
                       }`}
                       style={{ backgroundColor: getEventColor(evt) }}
+                      title={
+                        evt.department
+                          ? `${evt.department} — ${evt.title}`
+                          : evt.title
+                      }
                     >
-                      <div className="wrap-break-word">
-                        {evt.approvalStatus === 'pending' && '⏳ '}
-                        {evt.title}
-                      </div>
+                      {getDeptLabel(evt) && (
+                        <div className="mb-0.5 flex items-center justify-between gap-1">
+                          <span className="inline-block rounded bg-black/20 px-1 py-0.5 font-mono text-[8px] leading-none font-bold uppercase tracking-wider print:text-[7px]">
+                            {getDeptLabel(evt)}
+                          </span>
+                          {evt.approvalStatus === 'pending' && (
+                            <span className="rounded bg-black/20 px-1 py-0.5 font-mono text-[7.5px] leading-none uppercase">
+                              Pending
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      <div className="wrap-break-word">{evt.title}</div>
                       <div className="mt-0.5 font-mono text-[8.5px] font-medium tracking-tight opacity-90 print:text-[7.5px] print:leading-tight">
                         {evt.isAllDay
                           ? 'All day'
@@ -1218,6 +1248,69 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
         onClose={() => setFiltersOpen(false)}
       />
 
+      {/* Department Quick-Filter Bar */}
+      {departments.length > 0 && (
+        <div
+          className={`flex flex-wrap items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 shadow-2xs print:hidden ${surfaceClass}`}
+        >
+          <span className="mr-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8C8275]">
+            Department:
+          </span>
+          <button
+            type="button"
+            onClick={() => setFilters((f) => ({ ...f, department: '' }))}
+            className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+              filters.department === ''
+                ? 'bg-[#171412] text-white'
+                : 'border border-current/15 text-[#635B52] hover:text-[#E85D3F]'
+            }`}
+          >
+            All Departments
+          </button>
+          {departments.map((dept) => {
+            const active =
+              filters.department.toLowerCase() === dept.name.toLowerCase();
+            const isOwn =
+              dept.name.toLowerCase() === userDepartment.toLowerCase();
+            return (
+              <button
+                key={dept.id}
+                type="button"
+                onClick={() =>
+                  setFilters((f) => ({
+                    ...f,
+                    department: active ? '' : dept.name,
+                  }))
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'text-white shadow-xs'
+                    : 'border border-current/15 text-[#635B52] hover:border-current/30'
+                }`}
+                style={active ? { backgroundColor: dept.color } : undefined}
+              >
+                <span
+                  className="h-2 w-2 rounded-full"
+                  style={{
+                    backgroundColor: active ? '#ffffff' : dept.color,
+                  }}
+                />
+                <span>{dept.name}</span>
+                {isOwn && (
+                  <span
+                    className={`font-mono text-[9px] uppercase ${
+                      active ? 'opacity-90' : 'text-[#E85D3F]'
+                    }`}
+                  >
+                    (My Dept)
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Conflict Warning or Undo Toast */}
       {conflictWarning && (
         <div className="flex items-center justify-between rounded-xl border border-[#F0DEC0] bg-[#FDF7EE] px-4 py-2.5 text-xs font-medium text-[#9A5814]">
@@ -1364,7 +1457,14 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                         style={{ backgroundColor: getEventColor(evt) }}
                       />
                       <div>
-                        <p className="text-sm font-semibold">{evt.title}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold">{evt.title}</p>
+                          {evt.department && (
+                            <span className="rounded-full border border-current/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#635B52]">
+                              {evt.department}
+                            </span>
+                          )}
+                        </div>
                         <p className="font-mono text-[11px] text-[#8C8275]">
                           {evt.eventDate} ·{' '}
                           {evt.isAllDay
@@ -1580,7 +1680,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
           departments={departments}
           userDepartment={userDepartment}
           isCentralAdmin={isCentralAdmin}
-          isSubmissionMode={!canCreate && canSubmit}
+          isSubmissionMode={!isCentralAdmin && !canApprove}
           token={token}
           onClose={() => setFormModalOpen(false)}
           onSave={handleSaveEvent}

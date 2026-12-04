@@ -22,6 +22,7 @@ export const PeopleSchedulesPanel: React.FC<PeopleSchedulesPanelProps> = ({
 }) => {
   const [people, setPeople] = useState<PersonDirectoryItem[]>([]);
   const [search, setSearch] = useState('');
+  const [selectedDept, setSelectedDept] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [schedules, setSchedules] = useState<PersonSchedule[]>([]);
   const [compareMode, setCompareMode] = useState(false);
@@ -59,15 +60,22 @@ export const PeopleSchedulesPanel: React.FC<PeopleSchedulesPanelProps> = ({
       .catch(() => {});
   }, [selectedIds, token]);
 
+  const departmentList = useMemo(
+    () =>
+      Array.from(new Set(people.map((p) => p.department).filter(Boolean))).sort(),
+    [people]
+  );
+
   const filteredPeople = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return people;
-    return people.filter((p) =>
-      `${p.fullName} ${p.email} ${p.department} ${p.role}`
+    return people.filter((p) => {
+      if (selectedDept && p.department !== selectedDept) return false;
+      if (!q) return true;
+      return `${p.fullName} ${p.email} ${p.department} ${p.role}`
         .toLowerCase()
-        .includes(q)
-    );
-  }, [people, search]);
+        .includes(q);
+    });
+  }, [people, search, selectedDept]);
 
   const togglePerson = (id: string) => {
     if (!compareMode) {
@@ -132,40 +140,91 @@ export const PeopleSchedulesPanel: React.FC<PeopleSchedulesPanelProps> = ({
               className="w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] py-2 pl-9 pr-3 text-xs focus:border-[#E85D3F] focus:bg-white focus:outline-none"
             />
           </div>
-
-          <div className="mt-3 max-h-96 space-y-2 overflow-y-auto">
-            {filteredPeople.map((p) => {
-              const selected = selectedIds.includes(p.id);
-              return (
+          {departmentList.length > 0 && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedDept('')}
+                className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                  selectedDept === ''
+                    ? 'bg-[#171412] text-white'
+                    : 'bg-[#FAF7F2] text-[#635B52] hover:bg-[#EFE9DE]'
+                }`}
+              >
+                All Depts
+              </button>
+              {departmentList.map((d) => (
                 <button
-                  key={p.id}
+                  key={d}
                   type="button"
-                  onClick={() => togglePerson(p.id)}
-                  className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition-all ${
-                    selected
-                      ? 'border-[#E85D3F] bg-[#FDF3F0]'
-                      : 'border-[#EFE9DE] bg-[#FAF7F2] hover:border-[#CFC5B4]'
+                  onClick={() => setSelectedDept(d)}
+                  className={`rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold ${
+                    selectedDept === d
+                      ? 'bg-[#E85D3F] text-white'
+                      : 'bg-[#FAF7F2] text-[#635B52] hover:bg-[#EFE9DE]'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <p className="truncate font-display text-xs font-bold text-[#171412]">
-                      {p.fullName}
-                    </p>
-                    <p className="truncate font-mono text-[10px] text-[#635B52]">
-                      {p.role} · {p.department}
-                    </p>
-                    <p className="truncate font-mono text-[10px] text-[#8C8275]">
-                      {p.email}
-                    </p>
-                  </div>
-                  {selected && (
-                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E85D3F] text-white">
-                      <Check className="h-3 w-3" />
-                    </span>
-                  )}
+                  {d}
                 </button>
-              );
-            })}
+              ))}
+            </div>
+          )}
+
+          <div className="mt-3 max-h-96 space-y-3 overflow-y-auto">
+            {Object.entries(
+              filteredPeople.reduce<Record<string, PersonDirectoryItem[]>>(
+                (acc, p) => {
+                  const dept = p.department || 'Department';
+                  if (!acc[dept]) acc[dept] = [];
+                  acc[dept].push(p);
+                  return acc;
+                },
+                {}
+              )
+            ).map(([deptName, members]) => (
+              <div key={deptName} className="space-y-1.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#635B52]">
+                    {deptName}
+                  </span>
+                  <span className="font-mono text-[10px] text-[#8C8275]">
+                    {members.length}
+                  </span>
+                </div>
+                {members.map((p) => {
+                  const selected = selectedIds.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => togglePerson(p.id)}
+                      className={`flex w-full items-center justify-between rounded-xl border p-3 text-left transition-all ${
+                        selected
+                          ? 'border-[#E85D3F] bg-[#FDF3F0]'
+                          : 'border-[#EFE9DE] bg-[#FAF7F2] hover:border-[#CFC5B4]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-display text-xs font-bold text-[#171412]">
+                          {p.fullName}
+                        </p>
+                        <p className="truncate font-mono text-[10px] text-[#635B52]">
+                          {p.role} · {p.department}
+                        </p>
+                        <p className="truncate font-mono text-[10px] text-[#8C8275]">
+                          {p.email}
+                        </p>
+                      </div>
+                      {selected && (
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E85D3F] text-white">
+                          <Check className="h-3 w-3" />
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </aside>
 

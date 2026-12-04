@@ -40,8 +40,8 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const categories = Object.entries(analytics.byCategory);
-  const maxCatCount = Math.max(1, ...categories.map(([, c]) => c));
+  const deptRows = analytics.departmentReports ?? [];
+  const maxDeptCount = Math.max(1, ...deptRows.map((d) => d.totalEvents));
 
   return (
     <div className="space-y-6">
@@ -203,19 +203,33 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
           <h3 className="font-display text-base font-bold text-[#171412]">
-            Total Events by Category
+            Events by Department
           </h3>
           <div className="mt-4 space-y-3">
-            {categories.map(([cat, count]) => (
-              <div key={cat}>
+            {deptRows.map((dept) => (
+              <div key={dept.code}>
                 <div className="flex justify-between text-xs font-medium text-[#171412]">
-                  <span className="capitalize">{cat}</span>
-                  <span className="font-mono">{count}</span>
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: dept.color }}
+                    />
+                    <span>
+                      {dept.department}{' '}
+                      <span className="font-mono text-[10px] text-[#8C8275]">
+                        ({dept.code})
+                      </span>
+                    </span>
+                  </span>
+                  <span className="font-mono">{dept.totalEvents}</span>
                 </div>
                 <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EFE9DE]">
                   <div
-                    className="h-full rounded-full bg-[#E85D3F]"
-                    style={{ width: `${(count / maxCatCount) * 100}%` }}
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${(dept.totalEvents / maxDeptCount) * 100}%`,
+                      backgroundColor: dept.color,
+                    }}
                   />
                 </div>
               </div>

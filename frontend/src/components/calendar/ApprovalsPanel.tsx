@@ -43,6 +43,7 @@ export const ApprovalsPanel: React.FC<ApprovalsPanelProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [selectedDept, setSelectedDept] = useState('');
 
   const pendingQueue = canApprove
     ? events.filter(
@@ -52,6 +53,24 @@ export const ApprovalsPanel: React.FC<ApprovalsPanelProps> = ({
             e.department.toLowerCase() === userDepartment.toLowerCase())
       )
     : [];
+
+  const deptNames = Array.from(
+    new Set(pendingQueue.map((e) => e.department).filter(Boolean))
+  ).sort();
+
+  const visiblePending = selectedDept
+    ? pendingQueue.filter((e) => e.department === selectedDept)
+    : pendingQueue;
+
+  const groupedPending = visiblePending.reduce<Record<string, DashboardEvent[]>>(
+    (acc, evt) => {
+      const key = evt.department || 'Department';
+      if (!acc[key]) acc[key] = [];
+      acc[key].push(evt);
+      return acc;
+    },
+    {}
+  );
 
   const mySubmissions = events.filter(
     (e) =>
@@ -101,8 +120,38 @@ export const ApprovalsPanel: React.FC<ApprovalsPanelProps> = ({
       </div>
 
       {canApprove && (
-        <div className="space-y-3">
-          {pendingQueue.length === 0 ? (
+        <div className="space-y-4">
+          {isCentralAdmin && deptNames.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSelectedDept('')}
+                className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
+                  selectedDept === ''
+                    ? 'bg-[#171412] text-white'
+                    : 'border border-[#E4DDD0] bg-[#FFFDF9] text-[#635B52]'
+                }`}
+              >
+                All Departments ({pendingQueue.length})
+              </button>
+              {deptNames.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDept(d)}
+                  className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
+                    selectedDept === d
+                      ? 'bg-[#E85D3F] text-white'
+                      : 'border border-[#E4DDD0] bg-[#FFFDF9] text-[#635B52]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {visiblePending.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] py-12 text-center">
               <Inbox className="h-8 w-8 text-[#C5BDB0]" />
               <p className="mt-2 text-sm font-semibold text-[#171412]">
@@ -113,7 +162,17 @@ export const ApprovalsPanel: React.FC<ApprovalsPanelProps> = ({
               </p>
             </div>
           ) : (
-            pendingQueue.map((evt) => {
+            Object.entries(groupedPending).map(([deptName, deptEvents]) => (
+              <div key={deptName} className="space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#E4DDD0] pb-1.5">
+                  <h3 className="font-display text-sm font-bold text-[#171412]">
+                    {deptName}
+                  </h3>
+                  <span className="rounded-full bg-[#FDF4EB] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#9A5212] border border-[#F0D3B4]">
+                    {deptEvents.length} pending
+                  </span>
+                </div>
+                {deptEvents.map((evt) => {
               const isBusy = busyId === evt.id;
               const isRejecting = rejectingId === evt.id;
               return (
@@ -217,7 +276,9 @@ export const ApprovalsPanel: React.FC<ApprovalsPanelProps> = ({
                   )}
                 </div>
               );
-            })
+            })}
+              </div>
+            ))
           )}
         </div>
       )}

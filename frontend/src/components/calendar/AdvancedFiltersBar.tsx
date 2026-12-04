@@ -111,20 +111,20 @@ export const AdvancedFiltersBar: React.FC<AdvancedFiltersBarProps> = ({
         </div>
         <div>
           <label className="mb-1 block font-mono text-[10px] uppercase text-[#8C8275]">
-            Category
+            Department Calendar
           </label>
           <CustomSelect
-            value={filters.category}
+            value={filters.department}
             isDark={isDark}
-            onChange={(v) => setField('category', v)}
+            onChange={(v) => setField('department', v)}
             options={[
-              { value: '', label: 'All Categories' },
-              { value: 'college', label: 'College' },
-              { value: 'work', label: 'Work' },
-              { value: 'meetings', label: 'Meetings' },
-              { value: 'personal', label: 'Personal' },
-              { value: 'clubs', label: 'Campus Clubs' },
-              { value: 'holidays', label: 'Holidays' },
+              { value: '', label: 'All Departments' },
+              ...calendars
+                .filter((c) => c.isDepartmentCalendar && c.departmentName)
+                .map((c) => ({
+                  value: c.departmentName!,
+                  label: c.name,
+                })),
             ]}
           />
         </div>
@@ -141,20 +141,6 @@ export const AdvancedFiltersBar: React.FC<AdvancedFiltersBarProps> = ({
               { value: 'upcoming', label: 'Upcoming' },
               { value: 'completed', label: 'Completed' },
               { value: 'cancelled', label: 'Cancelled' },
-            ]}
-          />
-        </div>
-        <div>
-          <label className="mb-1 block font-mono text-[10px] uppercase text-[#8C8275]">
-            Calendar
-          </label>
-          <CustomSelect
-            value={filters.calendarId}
-            isDark={isDark}
-            onChange={(v) => setField('calendarId', v)}
-            options={[
-              { value: '', label: 'All Calendars' },
-              ...calendars.map((c) => ({ value: c.id, label: c.name })),
             ]}
           />
         </div>
@@ -179,18 +165,6 @@ export const AdvancedFiltersBar: React.FC<AdvancedFiltersBarProps> = ({
             value={filters.participant}
             onChange={(e) => setField('participant', e.target.value)}
             placeholder="Participant email..."
-            className="w-full rounded-xl border border-current/15 bg-transparent px-3 py-1.5 text-xs focus:border-[#E85D3F] focus:outline-none"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block font-mono text-[10px] uppercase text-[#8C8275]">
-            Department / Group
-          </label>
-          <input
-            type="text"
-            value={filters.department}
-            onChange={(e) => setField('department', e.target.value)}
-            placeholder="e.g., CS, Design, General"
             className="w-full rounded-xl border border-current/15 bg-transparent px-3 py-1.5 text-xs focus:border-[#E85D3F] focus:outline-none"
           />
         </div>
