@@ -1,6 +1,6 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
-import { hasPermission, type AuthenticatedUser } from '../rbac';
+import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
 
 function parseJsonObj(raw: unknown): Record<string, unknown> {
   try {
@@ -32,8 +32,9 @@ export async function handleAuditAndPeopleRoutes(
   ) {
     const canReadAll = hasPermission(actor, 'logs:read:all');
     const canReadAdmin = hasPermission(actor, 'logs:read:admin');
+    const canReadDept = hasPermission(actor, 'events:approve');
 
-    if (!canReadAll && !canReadAdmin) {
+    if (!canReadAll && !canReadAdmin && !canReadDept) {
       return jsonResponse(
         { error: 'Forbidden: insufficient permissions to view activity logs.' },
         403
@@ -43,32 +44,54 @@ export async function handleAuditAndPeopleRoutes(
     const q = url.searchParams.get('q')?.trim().toLowerCase() ?? '';
     const actionType = url.searchParams.get('actionType')?.trim() ?? '';
     const role = url.searchParams.get('role')?.trim() ?? '';
+    const deptFilter = url.searchParams.get('department')?.trim().toLowerCase() ?? '';
     const from = url.searchParams.get('from')?.trim() ?? '';
     const to = url.searchParams.get('to')?.trim() ?? '';
 
-    const res = await db.execute(
-      'SELECT * FROM activity_logs ORDER BY created_at DESC LIMIT 500'
-    );
+    const res = await db.execute(`
+      SELECT a.*, COALESCE(u.department, '') AS actor_department
+      FROM activity_logs a
+      LEFT JOIN users u ON u.id = a.actor_id
+      ORDER BY a.created_at DESC
+      LIMIT 500
+    `);
 
     const logs = res.rows
-      .map((r) => ({
-        id: String(r.id),
-        actorId: String(r.actor_id),
-        actorName: String(r.actor_name),
-        actorRole: String(r.actor_role),
-        actionType: String(r.action_type),
-        targetType: String(r.target_type),
-        targetId: String(r.target_id),
-        targetLabel: String(r.target_label),
-        previousValues: parseJsonObj(r.previous_values),
-        updatedValues: parseJsonObj(r.updated_values),
-        createdAt: String(r.created_at),
-      }))
+      .map((r) => {
+        const previousValues = parseJsonObj(r.previous_values);
+        const updatedValues = parseJsonObj(r.updated_values);
+        const rawDept =
+          (typeof updatedValues.department === 'string' && updatedValues.department) ||
+          (typeof previousValues.department === 'string' && previousValues.department) ||
+          String(r.actor_department ?? '') ||
+          'System';
+        return {
+          id: String(r.id),
+          actorId: String(r.actor_id),
+          actorName: String(r.actor_name),
+          actorRole: String(r.actor_role),
+          department: rawDept,
+          actionType: String(r.action_type),
+          targetType: String(r.target_type),
+          targetId: String(r.target_id),
+          targetLabel: String(r.target_label),
+          previousValues,
+          updatedValues,
+          createdAt: String(r.created_at),
+        };
+      })
       .filter((log) => {
         // Super Admin cannot view Developer-only system/permission logs
         if (!canReadAll && log.actorRole === 'Developer' && log.targetType === 'role') {
           return false;
         }
+        // HOD (Manager) sees only their own department logs
+        if (!canReadAll && !canReadAdmin && canReadDept) {
+          if (log.department.toLowerCase() !== actor.department.toLowerCase()) {
+            return false;
+          }
+        }
+        if (deptFilter && log.department.toLowerCase() !== deptFilter) return false;
         if (actionType && log.actionType !== actionType) return false;
         if (role && log.actorRole !== role) return false;
         const logDate = log.createdAt.slice(0, 10);
@@ -76,7 +99,7 @@ export async function handleAuditAndPeopleRoutes(
         if (to && logDate > to) return false;
         if (q) {
           const hay =
-            `${log.actorName} ${log.actorRole} ${log.actionType} ${log.targetLabel} ${log.createdAt}`.toLowerCase();
+            `${log.actorName} ${log.actorRole} ${log.department} ${log.actionType} ${log.targetLabel} ${log.createdAt}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -85,6 +108,7 @@ export async function handleAuditAndPeopleRoutes(
     if (url.pathname === '/api/logs/export') {
       const header = [
         'Timestamp',
+        'Department',
         'Actor Name',
         'Actor Role',
         'Action',
@@ -99,6 +123,7 @@ export async function handleAuditAndPeopleRoutes(
       const rows = logs.map((l) =>
         [
           l.createdAt,
+          l.department,
           l.actorName,
           l.actorRole,
           l.actionType,
@@ -130,9 +155,9 @@ export async function handleAuditAndPeopleRoutes(
   // INDIVIDUAL PERSON & SCHEDULE COMPARISON (Read-only, RBAC-scoped)
   // ========================================================================
   if (url.pathname === '/api/people' && req.method === 'GET') {
-    const canSeeAll = actor.role === 'Developer';
-    const canSeeStaff =
-      actor.role === 'Super Admin' || actor.role === 'Admin';
+    const centralAdmin = isCentralAdmin(actor);
+    const canSeeDeptStaff =
+      actor.role === 'Manager' || actor.role === 'Admin';
 
     let sql = `
       SELECT u.id, u.full_name, u.username, u.email, u.department, r.name AS role_name
@@ -141,10 +166,14 @@ export async function handleAuditAndPeopleRoutes(
     `;
     const args: string[] = [];
 
-    if (canSeeAll) {
+    if (actor.role === 'Developer') {
       sql += ' ORDER BY r.rank DESC, u.full_name ASC';
-    } else if (canSeeStaff) {
+    } else if (centralAdmin) {
       sql += " WHERE r.name != 'Developer' ORDER BY r.rank DESC, u.full_name ASC";
+    } else if (canSeeDeptStaff) {
+      sql +=
+        " WHERE r.name != 'Developer' AND LOWER(u.department) = LOWER(?) ORDER BY r.rank DESC, u.full_name ASC";
+      args.push(actor.department);
     } else {
       sql += ' WHERE u.id = ?';
       args.push(actor.id);
@@ -207,6 +236,13 @@ export async function handleAuditAndPeopleRoutes(
       const uRow = uRes.rows[0];
       if (!uRow) continue;
       if (String(uRow.role_name) === 'Developer' && actor.role !== 'Developer') {
+        continue;
+      }
+      if (
+        !isCentralAdmin(actor) &&
+        String(uRow.department ?? '').toLowerCase() !==
+          actor.department.toLowerCase()
+      ) {
         continue;
       }
 

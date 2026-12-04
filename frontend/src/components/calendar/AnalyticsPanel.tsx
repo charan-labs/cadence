@@ -12,11 +12,15 @@ import type { DashboardAnalytics } from '../../types/dashboard';
 interface AnalyticsPanelProps {
   analytics: DashboardAnalytics | null;
   token: string;
+  isCentralAdmin?: boolean;
+  userDepartment?: string;
 }
 
 export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
   analytics,
   token,
+  isCentralAdmin = false,
+  userDepartment = '',
 }) => {
   if (!analytics) {
     return (
@@ -76,7 +80,11 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
           <p className="mt-2 font-display text-3xl font-bold text-[#171412]">
             {analytics.totalEvents}
           </p>
-          <p className="mt-1 text-xs text-[#8C8275]">Across all calendars</p>
+          <p className="mt-1 text-xs text-[#8C8275]">
+            {isCentralAdmin
+              ? 'Across all departments'
+              : `In ${userDepartment || 'your department'}`}
+          </p>
         </div>
 
         <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
@@ -98,11 +106,17 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
               <Building2 className="h-5 w-5 text-[#E85D3F]" />
               <div>
                 <h3 className="font-display text-base font-bold text-[#171412]">
-                  College-Wide &amp; Department-Wise Reports
+                  {isCentralAdmin
+                    ? 'College-Wide & Department-Wise Reports'
+                    : `${userDepartment || deptRows[0]?.department || 'Department'} — Department Report`}
                 </h3>
                 <p className="text-xs text-[#635B52]">
-                  {analytics.collegeSummary.totalDepartments} departments ·{' '}
-                  {analytics.collegeSummary.verifiedUsers} verified users ·{' '}
+                  {isCentralAdmin
+                    ? `${analytics.collegeSummary.totalDepartments} departments · `
+                    : deptRows[0]?.hodName
+                    ? `HOD: ${deptRows[0].hodName} · `
+                    : ''}
+                  {analytics.collegeSummary.verifiedUsers} verified members ·{' '}
                   {analytics.collegeSummary.pendingUsers} pending verification
                 </p>
               </div>
@@ -144,7 +158,9 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
             </div>
           </div>
 
-          {analytics.departmentReports && analytics.departmentReports.length > 0 && (
+          {isCentralAdmin &&
+            analytics.departmentReports &&
+            analytics.departmentReports.length > 0 && (
             <div className="mt-4 overflow-x-auto rounded-xl border border-[#EFE9DE]">
               <table className="w-full border-collapse text-left text-xs">
                 <thead>
@@ -201,41 +217,87 @@ export const AnalyticsPanel: React.FC<AnalyticsPanelProps> = ({
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
-          <h3 className="font-display text-base font-bold text-[#171412]">
-            Events by Department
-          </h3>
-          <div className="mt-4 space-y-3">
-            {deptRows.map((dept) => (
-              <div key={dept.code}>
-                <div className="flex justify-between text-xs font-medium text-[#171412]">
-                  <span className="inline-flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: dept.color }}
-                    />
-                    <span>
-                      {dept.department}{' '}
-                      <span className="font-mono text-[10px] text-[#8C8275]">
-                        ({dept.code})
+        {isCentralAdmin ? (
+          <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
+            <h3 className="font-display text-base font-bold text-[#171412]">
+              Events by Department
+            </h3>
+            <div className="mt-4 space-y-3">
+              {deptRows.map((dept) => (
+                <div key={dept.code}>
+                  <div className="flex justify-between text-xs font-medium text-[#171412]">
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: dept.color }}
+                      />
+                      <span>
+                        {dept.department}{' '}
+                        <span className="font-mono text-[10px] text-[#8C8275]">
+                          ({dept.code})
+                        </span>
                       </span>
                     </span>
-                  </span>
-                  <span className="font-mono">{dept.totalEvents}</span>
+                    <span className="font-mono">{dept.totalEvents}</span>
+                  </div>
+                  <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EFE9DE]">
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${(dept.totalEvents / maxDeptCount) * 100}%`,
+                        backgroundColor: dept.color,
+                      }}
+                    />
+                  </div>
                 </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EFE9DE]">
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${(dept.totalEvents / maxDeptCount) * 100}%`,
-                      backgroundColor: dept.color,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
+            <h3 className="font-display text-base font-bold text-[#171412]">
+              {userDepartment || deptRows[0]?.department || 'Department'} Approval Breakdown
+            </h3>
+            <div className="mt-4 space-y-3">
+              {[
+                {
+                  label: 'Approved & Published',
+                  count: analytics.collegeSummary?.totalApproved ?? 0,
+                  color: '#2A6F5B',
+                },
+                {
+                  label: 'Pending HOD Approval',
+                  count: analytics.collegeSummary?.totalPending ?? 0,
+                  color: '#D9822B',
+                },
+                {
+                  label: 'Rejected',
+                  count: analytics.collegeSummary?.totalRejected ?? 0,
+                  color: '#B83B20',
+                },
+              ].map((item) => {
+                const denom = Math.max(1, analytics.totalEvents);
+                return (
+                  <div key={item.label}>
+                    <div className="flex justify-between text-xs font-medium text-[#171412]">
+                      <span>{item.label}</span>
+                      <span className="font-mono">{item.count}</span>
+                    </div>
+                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EFE9DE]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${(item.count / denom) * 100}%`,
+                          backgroundColor: item.color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] p-5">
           <h3 className="font-display text-base font-bold text-[#171412]">

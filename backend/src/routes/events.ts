@@ -667,6 +667,25 @@ export async function handleEventsRoutes(
       return jsonResponse({ error: 'Event not found.' }, 404);
     }
 
+    const origDept = String(orig.department ?? '');
+    if (
+      !isCentralAdmin(actor) &&
+      origDept.toLowerCase() !== actor.department.toLowerCase()
+    ) {
+      return jsonResponse(
+        {
+          error: `Forbidden: you can only duplicate events on your own department calendar (${actor.department}).`,
+        },
+        403
+      );
+    }
+
+    const dupApproval =
+      isCentralAdmin(actor) ||
+      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'))
+        ? 'approved'
+        : 'pending';
+
     const newId = crypto.randomUUID();
     const now = new Date().toISOString();
     await db.execute({
@@ -675,8 +694,8 @@ export async function handleEventsRoutes(
           id, calendar_id, title, description, category, event_type,
           event_date, start_time, end_time, is_all_day, color, location,
           attachments_json, recurrence_rule, recurrence_interval, reminders_json,
-          created_by, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          department, approval_status, created_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `,
       args: [
         newId,
@@ -695,6 +714,8 @@ export async function handleEventsRoutes(
         String(orig.recurrence_rule ?? 'none'),
         Number(orig.recurrence_interval ?? 1),
         String(orig.reminders_json ?? '[10]'),
+        origDept || actor.department,
+        dupApproval,
         actor.id,
         now,
         now,
@@ -984,6 +1005,7 @@ export async function handleEventsRoutes(
         startTime: String(existing.start_time),
         endTime: String(existing.end_time),
         status: String(existing.status ?? 'upcoming'),
+        department: String(existing.department ?? ''),
       },
       updatedValues: {
         title,
@@ -991,6 +1013,7 @@ export async function handleEventsRoutes(
         startTime,
         endTime,
         status,
+        department,
       },
     });
 
@@ -1080,6 +1103,7 @@ export async function handleEventsRoutes(
           title: String(existing.title),
           category: String(existing.category),
           eventDate: String(existing.event_date),
+          department: String(existing.department ?? ''),
         },
       });
     }

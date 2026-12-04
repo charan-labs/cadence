@@ -7,36 +7,40 @@ import {
   ShieldCheck,
   Loader2,
 } from 'lucide-react';
-import type { ActivityLogEntry } from '../types/dashboard';
+import type { ActivityLogEntry, Department } from '../types/dashboard';
 import { CustomDatePicker, CustomSelect } from './ui/CustomPickers';
 
 interface ActivityLogsPanelProps {
   token: string;
+  departments: Department[];
 }
 
 const ACTION_OPTIONS = [
   { value: '', label: 'All Actions' },
   { value: 'event:create', label: 'Event Created' },
+  { value: 'event:approve', label: 'Event Approved' },
+  { value: 'event:reject', label: 'Event Rejected' },
   { value: 'event:update', label: 'Event Updated' },
   { value: 'event:delete', label: 'Event Deleted' },
   { value: 'user:register', label: 'User Registered' },
+  { value: 'user:verify', label: 'User Verified' },
   { value: 'user:role_change', label: 'Role Changed' },
   { value: 'user:delete', label: 'User Deleted' },
   { value: 'permissions:update', label: 'Permissions Updated' },
-  { value: 'calendar:create', label: 'Calendar Created' },
-  { value: 'calendar:delete', label: 'Calendar Deleted' },
 ];
 
 const ROLE_OPTIONS = [
   { value: '', label: 'All Roles' },
   { value: 'Developer', label: 'Developer' },
   { value: 'Super Admin', label: 'Super Admin' },
-  { value: 'Admin', label: 'Admin' },
-  { value: 'User', label: 'User' },
+  { value: 'Manager', label: 'Manager (HOD)' },
+  { value: 'Admin', label: 'Admin (Faculty/Coord)' },
+  { value: 'User', label: 'User (Student)' },
 ];
 
 export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({
   token,
+  departments,
 }) => {
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,6 +49,7 @@ export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({
   const [role, setRole] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [selectedDept, setSelectedDept] = useState('');
   const [selectedLog, setSelectedLog] = useState<ActivityLogEntry | null>(null);
 
   useEffect(() => {
@@ -171,61 +176,142 @@ export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({
         </div>
       </div>
 
-      {/* Logs Table */}
-      <div className="overflow-hidden rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs">
-        {loading ? (
-          <div className="flex items-center justify-center py-16 text-xs text-[#635B52]">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E85D3F]" />
-            Loading audit logs...
+      {/* Department Filter Pills */}
+      {(() => {
+        const deptNames = Array.from(
+          new Set([
+            ...departments.map((d) => d.name),
+            ...logs.map((l) => l.department || 'System'),
+          ])
+        ).sort();
+        const deptColorMap = new Map(
+          departments.map((d) => [d.name.toLowerCase(), d.color])
+        );
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedDept('')}
+              className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
+                selectedDept === ''
+                  ? 'bg-[#171412] text-white'
+                  : 'border border-[#E4DDD0] bg-[#FFFDF9] text-[#635B52]'
+              }`}
+            >
+              All Departments ({logs.length})
+            </button>
+            {deptNames.map((d) => {
+              const color = deptColorMap.get(d.toLowerCase()) ?? '#E85D3F';
+              const active = selectedDept === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDept(active ? '' : d)}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
+                    active
+                      ? 'text-white'
+                      : 'border border-[#E4DDD0] bg-[#FFFDF9] text-[#635B52]'
+                  }`}
+                  style={active ? { backgroundColor: color } : undefined}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: active ? '#ffffff' : color }}
+                  />
+                  {d}
+                </button>
+              );
+            })}
           </div>
-        ) : logs.length === 0 ? (
-          <p className="py-12 text-center text-sm text-[#8C8275]">
-            No activity logs match your filters.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E4DDD0] bg-[#FAF7F2] font-mono text-[10px] uppercase tracking-wider text-[#635B52]">
-                  <th className="px-4 py-3">Timestamp</th>
-                  <th className="px-4 py-3">Actor</th>
-                  <th className="px-4 py-3">Action</th>
-                  <th className="px-4 py-3">Target</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#EFE9DE]">
-                {logs.map((log) => (
-                  <tr
-                    key={log.id}
-                    onClick={() => setSelectedLog(log)}
-                    className="cursor-pointer transition-colors hover:bg-[#FAF7F2]"
-                  >
-                    <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-[#635B52]">
-                      {new Date(log.createdAt).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="font-semibold text-[#171412]">
-                        {log.actorName}
-                      </span>{' '}
-                      <span className="ml-1 rounded-full bg-[#F2EDE4] px-2 py-0.5 font-mono text-[10px] text-[#635B52]">
-                        {log.actorRole}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="rounded-md bg-[#FCEEE9] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#B83B20]">
-                        {log.actionType}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-[#171412]">
-                      {log.targetLabel}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+        );
+      })()}
+
+      {/* Logs Grouped by Department */}
+      {loading ? (
+        <div className="flex items-center justify-center rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] py-16 text-xs text-[#635B52]">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#E85D3F]" />
+          Loading audit logs...
+        </div>
+      ) : logs.length === 0 ? (
+        <div className="rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] py-12 text-center text-sm text-[#8C8275]">
+          No activity logs match your filters.
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {Object.entries(
+            logs
+              .filter((l) => !selectedDept || (l.department || 'System') === selectedDept)
+              .reduce<Record<string, ActivityLogEntry[]>>((acc, log) => {
+                const dept = log.department || 'System';
+                if (!acc[dept]) acc[dept] = [];
+                acc[dept].push(log);
+                return acc;
+              }, {})
+          ).map(([deptName, deptLogs]) => (
+            <div
+              key={deptName}
+              className="overflow-hidden rounded-2xl border border-[#E4DDD0] bg-[#FFFDF9] shadow-2xs"
+            >
+              <div className="flex items-center justify-between border-b border-[#E4DDD0] bg-[#FAF7F2] px-4 py-2.5">
+                <h3 className="font-display text-sm font-bold text-[#171412]">
+                  {deptName}
+                </h3>
+                <span className="rounded-full border border-[#E4DDD0] bg-[#FFFDF9] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#635B52]">
+                  {deptLogs.length} {deptLogs.length === 1 ? 'log' : 'logs'}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#EFE9DE] bg-[#FAF7F2]/60 font-mono text-[10px] uppercase tracking-wider text-[#635B52]">
+                      <th className="px-4 py-2.5">Timestamp</th>
+                      <th className="px-4 py-2.5">Department</th>
+                      <th className="px-4 py-2.5">Actor</th>
+                      <th className="px-4 py-2.5">Action</th>
+                      <th className="px-4 py-2.5">Target</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#EFE9DE]">
+                    {deptLogs.map((log) => (
+                      <tr
+                        key={log.id}
+                        onClick={() => setSelectedLog(log)}
+                        className="cursor-pointer transition-colors hover:bg-[#FAF7F2]"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[11px] text-[#635B52]">
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-full border border-[#D4DFEE] bg-[#EBF0FA] px-2.5 py-0.5 font-mono text-[10px] font-semibold text-[#1E4193]">
+                            {log.department || 'System'}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="font-semibold text-[#171412]">
+                            {log.actorName}
+                          </span>{' '}
+                          <span className="ml-1 rounded-full bg-[#F2EDE4] px-2 py-0.5 font-mono text-[10px] text-[#635B52]">
+                            {log.actorRole}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="rounded-md bg-[#FCEEE9] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#B83B20]">
+                            {log.actionType}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 font-medium text-[#171412]">
+                          {log.targetLabel}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Log Detail Modal */}
       {selectedLog && (

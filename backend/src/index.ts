@@ -183,13 +183,20 @@ const server = Bun.serve({
           },
         });
 
-        // Notify Super Admins / Developers of new user awaiting verification
-        const adminsRes = await db.execute(`
-          SELECT u.id, u.email
-          FROM users u
-          JOIN roles r ON r.id = u.role_id
-          WHERE r.name IN ('Super Admin', 'Developer') AND u.is_verified = 1
-        `);
+        // Notify Super Admins, Developers, and the department's HOD (Manager)
+        const adminsRes = await db.execute({
+          sql: `
+            SELECT u.id, u.email
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE u.is_verified = 1
+              AND (
+                r.name IN ('Super Admin', 'Developer')
+                OR (r.name = 'Manager' AND LOWER(u.department) = LOWER(?))
+              )
+          `,
+          args: [department],
+        });
         for (const adm of adminsRes.rows) {
           await sendNotification({
             recipientUserId: String(adm.id),
@@ -325,31 +332,44 @@ const server = Bun.serve({
 
       const canReadAll = hasPermission(actor, 'users:read:all');
       const canReadAdmins = hasPermission(actor, 'users:read:admins');
-      if (!canReadAll && !canReadAdmins) {
+      const canApproveDept = hasPermission(actor, 'events:approve');
+      if (!canReadAll && !canReadAdmins && !canApproveDept) {
         return jsonResponse(
           { error: 'Forbidden: insufficient permissions to view users.' },
           403
         );
       }
 
-      const sql = canReadAll
-        ? `
+      const res = canReadAll
+        ? await db.execute(`
           SELECT u.id, u.full_name, u.username, u.email, u.department, u.designation, u.is_verified, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
           ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
-        `
-        : `
+        `)
+        : canReadAdmins
+        ? await db.execute(`
           SELECT u.id, u.full_name, u.username, u.email, u.department, u.designation, u.is_verified, u.is_protected, u.created_at,
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
           WHERE r.name IN ('Manager', 'Admin', 'User') AND u.is_protected = 0
           ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
-        `;
-
-      const res = await db.execute(sql);
+        `)
+        : await db.execute({
+            sql: `
+              SELECT u.id, u.full_name, u.username, u.email, u.department, u.designation, u.is_verified, u.is_protected, u.created_at,
+                     r.id AS role_id, r.name AS role_name, r.rank AS role_rank
+              FROM users u
+              JOIN roles r ON r.id = u.role_id
+              WHERE LOWER(u.department) = LOWER(?)
+                AND r.name IN ('Admin', 'User')
+                AND u.is_protected = 0
+              ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
+            `,
+            args: [actor.department],
+          });
       const users = res.rows.map((r) => ({
         id: String(r.id),
         fullName: String(r.full_name),
@@ -375,12 +395,15 @@ const server = Bun.serve({
       const actor = await authenticateRequest(req);
       if (!actor) return jsonResponse({ error: 'Unauthorized.' }, 401);
 
-      if (
-        !hasPermission(actor, 'users:promote:admin') &&
-        !hasPermission(actor, 'users:promote:super_admin')
-      ) {
+      const canSuperOrAdminVerify =
+        hasPermission(actor, 'users:promote:admin') ||
+        hasPermission(actor, 'users:promote:super_admin');
+      const canHodVerify =
+        actor.role === 'Manager' && hasPermission(actor, 'events:approve');
+
+      if (!canSuperOrAdminVerify && !canHodVerify) {
         return jsonResponse(
-          { error: 'Forbidden: only Super Admin can verify user accounts.' },
+          { error: 'Forbidden: only Super Admin or Department HOD can verify user accounts.' },
           403
         );
       }
@@ -388,18 +411,36 @@ const server = Bun.serve({
       const targetId = url.pathname
         .slice('/api/users/'.length, -'/verify'.length)
         .trim();
-      const targetUser = await getUserWithPermissionsById(targetId);
-      if (!targetUser) {
+      const targetUser = await getTargetUserSecurity(targetId);
+      if (!targetUser.exists) {
         return jsonResponse({ error: 'User not found.' }, 404);
+      }
+      const targetDetails = await getUserWithPermissionsById(targetId);
+      if (!targetDetails) {
+        return jsonResponse({ error: 'User not found.' }, 404);
+      }
+
+      if (
+        !canSuperOrAdminVerify &&
+        targetDetails.department.toLowerCase() !== actor.department.toLowerCase()
+      ) {
+        return jsonResponse(
+          {
+            error: `Forbidden: HODs can only verify registrations in their own department (${actor.department}).`,
+          },
+          403
+        );
       }
 
       const body = (await req.json()) as {
         roleName?: string;
         department?: string;
       };
-      const nextDept = body.department?.trim() || targetUser.department;
-      let nextRoleId = targetUser.roleId;
-      let nextRoleName = targetUser.role;
+      const nextDept = canSuperOrAdminVerify
+        ? body.department?.trim() || targetDetails.department
+        : targetDetails.department;
+      let nextRoleId = targetDetails.roleId;
+      let nextRoleName = targetDetails.role;
 
       if (body.roleName?.trim()) {
         const rRes = await db.execute({
@@ -408,12 +449,16 @@ const server = Bun.serve({
         });
         const rRow = rRes.rows[0];
         if (rRow && Number(rRow.is_protected) !== 1) {
-          if (
-            String(rRow.name) !== 'Super Admin' ||
-            hasPermission(actor, 'users:promote:super_admin')
-          ) {
+          const rName = String(rRow.name);
+          const allowed =
+            rName === 'Super Admin'
+              ? hasPermission(actor, 'users:promote:super_admin')
+              : rName === 'Manager'
+              ? canSuperOrAdminVerify
+              : true;
+          if (allowed) {
             nextRoleId = String(rRow.id);
-            nextRoleName = String(rRow.name);
+            nextRoleName = rName;
           }
         }
       }
@@ -424,10 +469,10 @@ const server = Bun.serve({
       });
 
       await sendNotification({
-        recipientUserId: targetUser.id,
-        recipientEmail: targetUser.email,
+        recipientUserId: targetDetails.id,
+        recipientEmail: targetDetails.email,
         subject: 'Your Cadence Account Has Been Verified',
-        message: `Welcome ${targetUser.fullName}! Your account is verified for ${nextDept} with role ${nextRoleName}. You can now sign in.`,
+        message: `Welcome ${targetDetails.fullName}! Your account is verified for ${nextDept} with role ${nextRoleName}. You can now sign in.`,
         type: 'verification',
       });
 
@@ -438,7 +483,7 @@ const server = Bun.serve({
         actionType: 'user:verify',
         targetType: 'user',
         targetId,
-        targetLabel: `${targetUser.fullName} (${targetUser.email})`,
+        targetLabel: `${targetDetails.fullName} (${targetDetails.email})`,
         updatedValues: { isVerified: true, role: nextRoleName, department: nextDept },
       });
 
@@ -544,6 +589,8 @@ const server = Bun.serve({
       const targetRoleName = String(roleRow.name);
       const canPromoteSuperAdmin = hasPermission(actor, 'users:promote:super_admin');
       const canPromoteAdmin = hasPermission(actor, 'users:promote:admin');
+      const isHodManager =
+        actor.role === 'Manager' && hasPermission(actor, 'events:approve');
 
       if (targetRoleName === 'Super Admin' && !canPromoteSuperAdmin) {
         return jsonResponse(
@@ -551,17 +598,36 @@ const server = Bun.serve({
           403
         );
       }
+      if (targetRoleName === 'Manager' && !canPromoteAdmin && !canPromoteSuperAdmin) {
+        return jsonResponse(
+          { error: 'Forbidden: Only Super Admin can appoint HOD Managers.' },
+          403
+        );
+      }
       if (
-        (targetRoleName === 'Manager' ||
-          targetRoleName === 'Admin' ||
-          targetRoleName === 'User') &&
+        (targetRoleName === 'Admin' || targetRoleName === 'User') &&
         !canPromoteAdmin &&
-        !canPromoteSuperAdmin
+        !canPromoteSuperAdmin &&
+        !isHodManager
       ) {
         return jsonResponse(
           { error: 'Forbidden: insufficient permissions to change roles.' },
           403
         );
+      }
+      if (isHodManager && !canPromoteAdmin && !canPromoteSuperAdmin) {
+        const targetDetails = await getUserWithPermissionsById(targetId);
+        if (
+          !targetDetails ||
+          targetDetails.department.toLowerCase() !== actor.department.toLowerCase()
+        ) {
+          return jsonResponse(
+            {
+              error: `Forbidden: HODs can only manage roles within their own department (${actor.department}).`,
+            },
+            403
+          );
+        }
       }
 
       await db.execute({

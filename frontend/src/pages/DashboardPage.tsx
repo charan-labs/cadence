@@ -86,17 +86,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onBackHome,
   onLogout,
 }) => {
+  const canApprove = user.permissions.includes('events:approve');
+  const canSubmit = user.permissions.includes('events:submit');
   const canReadUsers =
     user.permissions.includes('users:read:all') ||
-    user.permissions.includes('users:read:admins');
+    user.permissions.includes('users:read:admins') ||
+    canApprove;
   const canManagePermissions =
     user.role === 'Developer' &&
     user.permissions.includes('permissions:manage:all');
   const canReadLogs =
     user.permissions.includes('logs:read:all') ||
-    user.permissions.includes('logs:read:admin');
-  const canApprove = user.permissions.includes('events:approve');
-  const canSubmit = user.permissions.includes('events:submit');
+    user.permissions.includes('logs:read:admin') ||
+    canApprove;
   const canManageDepartments =
     user.role === 'Developer' ||
     user.role === 'Super Admin' ||
@@ -754,32 +756,36 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('people')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
-              activeTab === 'people'
-                ? 'bg-[#E85D3F] text-white shadow-xs'
-                : 'border border-current/15 hover:text-[#E85D3F]'
-            }`}
-          >
-            <UserCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="truncate sm:hidden">People</span>
-            <span className="hidden sm:inline">People &amp; Schedules</span>
-          </button>
+          {user.role !== 'User' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('people')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
+                activeTab === 'people'
+                  ? 'bg-[#E85D3F] text-white shadow-xs'
+                  : 'border border-current/15 hover:text-[#E85D3F]'
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate sm:hidden">People</span>
+              <span className="hidden sm:inline">People &amp; Schedules</span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            onClick={() => setActiveTab('analytics')}
-            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
-              activeTab === 'analytics'
-                ? 'bg-[#E85D3F] text-white shadow-xs'
-                : 'border border-current/15 hover:text-[#E85D3F]'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-            <span className="truncate">Analytics</span>
-          </button>
+          {user.role !== 'User' && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytics')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
+                activeTab === 'analytics'
+                  ? 'bg-[#E85D3F] text-white shadow-xs'
+                  : 'border border-current/15 hover:text-[#E85D3F]'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate">Analytics</span>
+            </button>
+          )}
 
           {canReadLogs && (
             <button
@@ -812,7 +818,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               <span className="hidden sm:inline">
                 {user.permissions.includes('users:read:all')
                   ? 'Users & Roles'
-                  : 'Admin Accounts'}
+                  : user.permissions.includes('users:read:admins')
+                  ? 'Admin Accounts'
+                  : 'Dept Registrations'}
               </span>
             </button>
           )}
@@ -910,7 +918,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               />
             )}
 
-            {activeTab === 'people' && (
+            {activeTab === 'people' && user.role !== 'User' && (
               <PeopleSchedulesPanel
                 token={token}
                 onReturnToFullCalendar={() => setActiveTab('calendar')}
@@ -918,17 +926,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
 
             {activeTab === 'logs' && canReadLogs && (
-              <ActivityLogsPanel token={token} />
+              <ActivityLogsPanel token={token} departments={departments} />
             )}
 
-            {activeTab === 'analytics' && (
-              <AnalyticsPanel analytics={analytics} token={token} />
+            {activeTab === 'analytics' && user.role !== 'User' && (
+              <AnalyticsPanel
+                analytics={analytics}
+                token={token}
+                isCentralAdmin={isCentralAdmin}
+                userDepartment={user.department || ''}
+              />
             )}
 
             {activeTab === 'users' && canReadUsers && (
               <UserManagementPanel
                 users={users}
                 departments={departments}
+                isDepartmentHod={!isCentralAdmin && canApprove}
                 canPromoteSuperAdmin={user.permissions.includes(
                   'users:promote:super_admin'
                 )}

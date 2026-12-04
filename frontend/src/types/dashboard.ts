@@ -68,6 +68,7 @@ export interface ActivityLogEntry {
   actorId: string;
   actorName: string;
   actorRole: string;
+  department?: string;
   actionType: string;
   targetType: string;
   targetId: string;

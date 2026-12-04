@@ -1,6 +1,6 @@
 import { db } from '../db';
 import { jsonResponse } from '../http';
-import { hasPermission, type AuthenticatedUser } from '../rbac';
+import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
 
 export async function handleTasksAndPrefsRoutes(
   req: Request,
@@ -297,21 +297,51 @@ export async function handleTasksAndPrefsRoutes(
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
-    const eventsRes = await db.execute(
-      'SELECT id, title, category, department, approval_status, event_date, start_time, end_time, updated_at FROM calendar_events ORDER BY updated_at DESC'
-    );
+    const centralAdmin = isCentralAdmin(actor);
+    const isStudentOrViewer = actor.role === 'User';
+
+    const eventsRes = centralAdmin
+      ? await db.execute(
+          'SELECT id, title, category, department, approval_status, event_date, start_time, end_time, updated_at FROM calendar_events ORDER BY updated_at DESC'
+        )
+      : isStudentOrViewer
+      ? await db.execute(
+          "SELECT id, title, category, department, approval_status, event_date, start_time, end_time, updated_at FROM calendar_events WHERE approval_status = 'approved' ORDER BY updated_at DESC"
+        )
+      : await db.execute({
+          sql: 'SELECT id, title, category, department, approval_status, event_date, start_time, end_time, updated_at FROM calendar_events WHERE LOWER(department) = LOWER(?) ORDER BY updated_at DESC',
+          args: [actor.department],
+        });
+
     const tasksRes = await db.execute({
       sql: 'SELECT completed FROM tasks WHERE user_id = ?',
       args: [actor.id],
     });
-    const deptsRes = await db.execute(
-      'SELECT id, name, code, color FROM departments ORDER BY name ASC'
-    );
-    const usersRes = await db.execute(`
-      SELECT u.id, u.full_name, u.department, u.is_verified, r.name AS role_name
-      FROM users u
-      JOIN roles r ON r.id = u.role_id
-    `);
+    const deptsRes = centralAdmin
+      ? await db.execute(
+          'SELECT id, name, code, color FROM departments ORDER BY name ASC'
+        )
+      : await db.execute({
+          sql: 'SELECT id, name, code, color FROM departments WHERE LOWER(name) = LOWER(?) ORDER BY name ASC',
+          args: [actor.department],
+        });
+    const usersRes = centralAdmin
+      ? await db.execute(`
+          SELECT u.id, u.full_name, u.department, u.is_verified, r.name AS role_name
+          FROM users u
+          JOIN roles r ON r.id = u.role_id
+        `)
+      : isStudentOrViewer
+      ? { rows: [] }
+      : await db.execute({
+          sql: `
+            SELECT u.id, u.full_name, u.department, u.is_verified, r.name AS role_name
+            FROM users u
+            JOIN roles r ON r.id = u.role_id
+            WHERE LOWER(u.department) = LOWER(?)
+          `,
+          args: [actor.department],
+        });
 
     const todayStr = new Date().toISOString().slice(0, 10);
     const monthPrefix = todayStr.slice(0, 7);
@@ -413,27 +443,37 @@ export async function handleTasksAndPrefsRoutes(
         totalTasks,
         completedTasks,
         recentEvents,
-        collegeSummary: {
-          totalApproved,
-          totalPending,
-          totalRejected,
-          totalDepartments: deptsRes.rows.length,
-          verifiedUsers,
-          pendingUsers,
-        },
-        departmentReports: Array.from(deptMap.values()),
+        ...(isStudentOrViewer
+          ? {}
+          : {
+              collegeSummary: {
+                totalApproved,
+                totalPending,
+                totalRejected,
+                totalDepartments: deptsRes.rows.length,
+                verifiedUsers,
+                pendingUsers,
+              },
+              departmentReports: Array.from(deptMap.values()),
+            }),
       },
     });
   }
 
   if (url.pathname === '/api/reports/export' && req.method === 'GET') {
-    if (!hasPermission(actor, 'events:read')) {
+    if (!hasPermission(actor, 'events:read') || actor.role === 'User') {
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
-    const eventsRes = await db.execute(
-      'SELECT title, department, category, approval_status, event_date, start_time, end_time, location FROM calendar_events ORDER BY department ASC, event_date ASC'
-    );
+    const centralAdmin = isCentralAdmin(actor);
+    const eventsRes = centralAdmin
+      ? await db.execute(
+          'SELECT title, department, category, approval_status, event_date, start_time, end_time, location FROM calendar_events ORDER BY department ASC, event_date ASC'
+        )
+      : await db.execute({
+          sql: 'SELECT title, department, category, approval_status, event_date, start_time, end_time, location FROM calendar_events WHERE LOWER(department) = LOWER(?) ORDER BY event_date ASC',
+          args: [actor.department],
+        });
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const header = [
       'Department',
