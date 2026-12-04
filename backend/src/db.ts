@@ -259,6 +259,19 @@ export async function initDb(): Promise<void> {
     )
   `);
 
+  // Email OTP Verification during registration
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS email_otps (
+      email TEXT PRIMARY KEY,
+      otp_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      resend_count INTEGER NOT NULL DEFAULT 0,
+      last_sent_at TEXT NOT NULL,
+      pending_payload_json TEXT NOT NULL
+    )
+  `);
+
   // Email Notifications & Event Reminders Log
   await db.execute(`
     CREATE TABLE IF NOT EXISTS notifications (

@@ -27,7 +27,25 @@ import {
   handleNotificationsRoutes,
   sendNotification,
 } from './routes/notifications';
+import { sendOtpEmail } from './email';
 import { recordAuditLog } from './audit';
+
+const OTP_EXPIRY_MINUTES = 10;
+const OTP_RESEND_COOLDOWN_SECONDS = 30;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_RESENDS = 5;
+
+function generateSixDigitOtp(): string {
+  const arr = new Uint32Array(1);
+  crypto.getRandomValues(arr);
+  return String(100000 + (arr[0] % 900000));
+}
+
+function hashOtp(email: string, otp: string): string {
+  const hasher = new Bun.CryptoHasher('sha256');
+  hasher.update(`${email.toLowerCase()}:${otp}`);
+  return hasher.digest('hex');
+}
 
 const PORT = Number(Bun.env.PORT ?? 3001);
 
@@ -126,6 +144,166 @@ const server = Bun.serve({
           );
         }
 
+        const existingOtp = await db.execute({
+          sql: 'SELECT last_sent_at FROM email_otps WHERE email = ? LIMIT 1',
+          args: [email],
+        });
+        if (existingOtp.rows[0]) {
+          const elapsedSec = Math.floor(
+            (Date.now() -
+              new Date(String(existingOtp.rows[0].last_sent_at)).getTime()) /
+              1000
+          );
+          if (elapsedSec < OTP_RESEND_COOLDOWN_SECONDS) {
+            return jsonResponse(
+              {
+                error: `Please wait ${
+                  OTP_RESEND_COOLDOWN_SECONDS - elapsedSec
+                }s before requesting another OTP.`,
+                retryAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS - elapsedSec,
+              },
+              429
+            );
+          }
+        }
+
+        const otp = generateSixDigitOtp();
+        const otpHash = hashOtp(email, otp);
+        const passwordHash = await hashPassword(password);
+        const now = new Date();
+        const expiresAt = new Date(
+          now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000
+        ).toISOString();
+
+        const pendingPayload = JSON.stringify({
+          fullName,
+          rawUsername: rawUsername || null,
+          email,
+          passwordHash,
+          department,
+          designation,
+        });
+
+        await db.execute({
+          sql: `
+            INSERT INTO email_otps (email, otp_hash, expires_at, attempts, resend_count, last_sent_at, pending_payload_json)
+            VALUES (?, ?, ?, 0, 0, ?, ?)
+            ON CONFLICT(email) DO UPDATE SET
+              otp_hash = excluded.otp_hash,
+              expires_at = excluded.expires_at,
+              attempts = 0,
+              resend_count = 0,
+              last_sent_at = excluded.last_sent_at,
+              pending_payload_json = excluded.pending_payload_json
+          `,
+          args: [email, otpHash, expiresAt, now.toISOString(), pendingPayload],
+        });
+
+        try {
+          await sendOtpEmail(email, fullName, otp, OTP_EXPIRY_MINUTES);
+        } catch (mailErr) {
+          console.error('SMTP OTP send failed:', mailErr);
+          return jsonResponse(
+            {
+              error:
+                mailErr instanceof Error
+                  ? mailErr.message
+                  : 'Unable to send verification OTP email.',
+            },
+            503
+          );
+        }
+
+        return jsonResponse({
+          otpRequired: true,
+          email,
+          expiresInSeconds: OTP_EXPIRY_MINUTES * 60,
+          cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+          message: `We sent a 6-digit OTP to ${email}. Enter it within ${OTP_EXPIRY_MINUTES} minutes to verify your email.`,
+        });
+      } catch (err) {
+        console.error('Register error:', err);
+        return jsonResponse(
+          { error: 'Unable to create account right now. Please try again.' },
+          500
+        );
+      }
+    }
+
+    // Verify Registration Email OTP
+    if (url.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
+      try {
+        const body = (await req.json()) as { email?: string; otp?: string };
+        const email = body.email?.trim().toLowerCase() ?? '';
+        const otp = body.otp?.trim() ?? '';
+
+        if (!email || !/^\d{6}$/.test(otp)) {
+          return jsonResponse(
+            { error: 'Valid email and 6-digit OTP are required.' },
+            400
+          );
+        }
+
+        const otpRes = await db.execute({
+          sql: 'SELECT * FROM email_otps WHERE email = ? LIMIT 1',
+          args: [email],
+        });
+        const otpRow = otpRes.rows[0];
+        if (!otpRow) {
+          return jsonResponse(
+            { error: 'No pending registration found for this email. Please register again.' },
+            404
+          );
+        }
+
+        if (new Date(String(otpRow.expires_at)).getTime() < Date.now()) {
+          return jsonResponse(
+            { error: 'OTP has expired. Please request a new OTP.' },
+            410
+          );
+        }
+
+        const attempts = Number(otpRow.attempts ?? 0);
+        if (attempts >= OTP_MAX_ATTEMPTS) {
+          return jsonResponse(
+            {
+              error:
+                'Too many failed verification attempts. Please request a new OTP.',
+            },
+            429
+          );
+        }
+
+        const candidateHash = hashOtp(email, otp);
+        if (candidateHash !== String(otpRow.otp_hash)) {
+          const nextAttempts = attempts + 1;
+          await db.execute({
+            sql: 'UPDATE email_otps SET attempts = ? WHERE email = ?',
+            args: [nextAttempts, email],
+          });
+          const remaining = Math.max(0, OTP_MAX_ATTEMPTS - nextAttempts);
+          return jsonResponse(
+            {
+              error:
+                remaining > 0
+                  ? `Invalid OTP. ${remaining} attempt${
+                      remaining === 1 ? '' : 's'
+                    } remaining.`
+                  : 'Too many failed verification attempts. Please request a new OTP.',
+            },
+            remaining > 0 ? 400 : 429
+          );
+        }
+
+        const pending = JSON.parse(String(otpRow.pending_payload_json)) as {
+          fullName: string;
+          rawUsername: string | null;
+          email: string;
+          passwordHash: string;
+          department: string;
+          designation: string;
+        };
+
         const defaultRoleRes = await db.execute({
           sql: "SELECT id FROM roles WHERE name = 'Student' LIMIT 1",
           args: [],
@@ -140,7 +318,6 @@ const server = Bun.serve({
 
         const roleId = String(defaultRoleRow.id);
         const id = crypto.randomUUID();
-        const passwordHash = await hashPassword(password);
         const createdAt = new Date().toISOString();
 
         await db.execute({
@@ -150,15 +327,20 @@ const server = Bun.serve({
           `,
           args: [
             id,
-            fullName,
-            rawUsername || null,
-            email,
-            passwordHash,
-            department,
-            designation,
+            pending.fullName,
+            pending.rawUsername,
+            pending.email,
+            pending.passwordHash,
+            pending.department,
+            pending.designation,
             roleId,
             createdAt,
           ],
+        });
+
+        await db.execute({
+          sql: 'DELETE FROM email_otps WHERE email = ?',
+          args: [email],
         });
 
         const user = await getUserWithPermissionsById(id);
@@ -177,13 +359,13 @@ const server = Bun.serve({
           updatedValues: {
             role: user.role,
             email: user.email,
-            department,
-            designation,
+            department: pending.department,
+            designation: pending.designation,
+            emailVerified: true,
             isVerified: false,
           },
         });
 
-        // Notify Mgmt, Developers, and the department's HOD
         const adminsRes = await db.execute({
           sql: `
             SELECT u.id, u.email
@@ -195,14 +377,14 @@ const server = Bun.serve({
                 OR (r.name = 'HOD' AND LOWER(u.department) = LOWER(?))
               )
           `,
-          args: [department],
+          args: [pending.department],
         });
         for (const adm of adminsRes.rows) {
           await sendNotification({
             recipientUserId: String(adm.id),
             recipientEmail: String(adm.email),
             subject: 'New User Pending Verification',
-            message: `${fullName} (${designation}, ${department}) registered and is awaiting verification and role assignment.`,
+            message: `${pending.fullName} (${pending.designation}, ${pending.department}) verified their email and is awaiting account approval and role assignment.`,
             type: 'verification',
           });
         }
@@ -211,14 +393,108 @@ const server = Bun.serve({
           {
             pendingVerification: true,
             message:
-              'Account created! Mgmt or your Department HOD will verify your account and assign your role before you can sign in.',
+              'Email verified! Mgmt or your Department HOD will verify your account and assign your role before you can sign in.',
           },
           201
         );
       } catch (err) {
-        console.error('Register error:', err);
+        console.error('Verify OTP error:', err);
         return jsonResponse(
-          { error: 'Unable to create account right now. Please try again.' },
+          { error: 'Unable to verify OTP right now. Please try again.' },
+          500
+        );
+      }
+    }
+
+    // Resend Registration Email OTP
+    if (url.pathname === '/api/auth/resend-otp' && req.method === 'POST') {
+      try {
+        const body = (await req.json()) as { email?: string };
+        const email = body.email?.trim().toLowerCase() ?? '';
+        if (!email) {
+          return jsonResponse({ error: 'Email is required.' }, 400);
+        }
+
+        const otpRes = await db.execute({
+          sql: 'SELECT * FROM email_otps WHERE email = ? LIMIT 1',
+          args: [email],
+        });
+        const otpRow = otpRes.rows[0];
+        if (!otpRow) {
+          return jsonResponse(
+            { error: 'No pending registration found for this email.' },
+            404
+          );
+        }
+
+        const resendCount = Number(otpRow.resend_count ?? 0);
+        if (resendCount >= OTP_MAX_RESENDS) {
+          return jsonResponse(
+            {
+              error:
+                'Maximum OTP resend limit reached. Please start registration again later.',
+            },
+            429
+          );
+        }
+
+        const elapsedSec = Math.floor(
+          (Date.now() - new Date(String(otpRow.last_sent_at)).getTime()) / 1000
+        );
+        if (elapsedSec < OTP_RESEND_COOLDOWN_SECONDS) {
+          return jsonResponse(
+            {
+              error: `Please wait ${
+                OTP_RESEND_COOLDOWN_SECONDS - elapsedSec
+              }s before resending the OTP.`,
+              retryAfterSeconds: OTP_RESEND_COOLDOWN_SECONDS - elapsedSec,
+            },
+            429
+          );
+        }
+
+        const pending = JSON.parse(String(otpRow.pending_payload_json)) as {
+          fullName: string;
+        };
+        const otp = generateSixDigitOtp();
+        const otpHash = hashOtp(email, otp);
+        const now = new Date();
+        const expiresAt = new Date(
+          now.getTime() + OTP_EXPIRY_MINUTES * 60 * 1000
+        ).toISOString();
+
+        await db.execute({
+          sql: `
+            UPDATE email_otps
+            SET otp_hash = ?, expires_at = ?, attempts = 0, resend_count = ?, last_sent_at = ?
+            WHERE email = ?
+          `,
+          args: [
+            otpHash,
+            expiresAt,
+            resendCount + 1,
+            now.toISOString(),
+            email,
+          ],
+        });
+
+        await sendOtpEmail(email, pending.fullName, otp, OTP_EXPIRY_MINUTES);
+
+        return jsonResponse({
+          ok: true,
+          expiresInSeconds: OTP_EXPIRY_MINUTES * 60,
+          cooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+          message: `A new 6-digit OTP has been sent to ${email}.`,
+        });
+      } catch (err) {
+        console.error('Resend OTP error:', err);
+        return jsonResponse(
+          {
+            error:
+              err instanceof Error
+                ? err.message
+                : 'Unable to resend OTP right now.',
+          },
           500
         );
       }

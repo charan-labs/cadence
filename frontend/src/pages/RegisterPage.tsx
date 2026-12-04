@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -38,8 +38,23 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [otpStep, setOtpStep] = useState(false);
+  const [otp, setOtp] = useState('');
+  const [otpSecondsLeft, setOtpSecondsLeft] = useState(0);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [otpNotice, setOtpNotice] = useState<string | null>(null);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (!otpStep) return;
+    const timer = window.setInterval(() => {
+      setOtpSecondsLeft((s) => (s > 0 ? s - 1 : 0));
+      setResendCooldown((c) => (c > 0 ? c - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpStep]);
 
   useEffect(() => {
     fetch('/api/departments/public')
@@ -91,6 +106,9 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       });
 
       const data = (await res.json()) as Partial<AuthResponse> & {
+        otpRequired?: boolean;
+        expiresInSeconds?: number;
+        cooldownSeconds?: number;
         pendingVerification?: boolean;
         message?: string;
         error?: string;
@@ -98,6 +116,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
 
       if (!res.ok) {
         setError(data.error ?? 'Could not create your account.');
+        return;
+      }
+
+      if (data.otpRequired) {
+        setOtpStep(true);
+        setOtp('');
+        setOtpSecondsLeft(data.expiresInSeconds ?? 600);
+        setResendCooldown(data.cooldownSeconds ?? 30);
+        setOtpNotice(
+          data.message ?? `We sent a 6-digit OTP to ${email.trim()}.`
+        );
         return;
       }
 
@@ -124,6 +153,75 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
     }
   };
 
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setError('Please enter the 6-digit OTP sent to your email.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), otp: otp.trim() }),
+      });
+      const data = (await res.json()) as {
+        pendingVerification?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(data.error ?? 'Invalid or expired OTP.');
+        return;
+      }
+      setOtpStep(false);
+      setPendingNotice(
+        data.message ??
+          'Email verified! Mgmt or your Department HOD will verify your account and assign your role before you can sign in.'
+      );
+    } catch {
+      setError('Cannot reach the authentication server.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (resendCooldown > 0 || loading) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const res = await fetch('/api/auth/resend-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = (await res.json()) as {
+        expiresInSeconds?: number;
+        cooldownSeconds?: number;
+        retryAfterSeconds?: number;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        if (data.retryAfterSeconds) setResendCooldown(data.retryAfterSeconds);
+        setError(data.error ?? 'Unable to resend OTP.');
+        return;
+      }
+      setOtp('');
+      setOtpSecondsLeft(data.expiresInSeconds ?? 600);
+      setResendCooldown(data.cooldownSeconds ?? 30);
+      setOtpNotice(data.message ?? `A new OTP has been sent to ${email.trim()}.`);
+    } catch {
+      setError('Cannot reach the authentication server.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <AuthLayout
       badge="GET STARTED FREE"
@@ -136,8 +234,41 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           Create your account
         </h2>
         <p className="mt-1.5 text-sm text-[#635B52]">
-          Free for students, builders, and solo planners.
+          Register with your email, verify via OTP, and await department approval.
         </p>
+
+        {/* 3-Step Registration Progress */}
+        <div className="mt-4 grid grid-cols-3 gap-1.5 font-mono text-[10px] font-semibold">
+          <div
+            className={`rounded-lg border px-2 py-1.5 text-center ${
+              !otpStep && !pendingNotice
+                ? 'border-[#171412] bg-[#171412] text-white'
+                : 'border-[#CBE2D8] bg-[#E9F3EF] text-[#1F5444]'
+            }`}
+          >
+            1. Details
+          </div>
+          <div
+            className={`rounded-lg border px-2 py-1.5 text-center ${
+              otpStep && !pendingNotice
+                ? 'border-[#E85D3F] bg-[#E85D3F] text-white'
+                : pendingNotice
+                ? 'border-[#CBE2D8] bg-[#E9F3EF] text-[#1F5444]'
+                : 'border-[#E4DDD0] bg-[#FAF7F2] text-[#8C8275]'
+            }`}
+          >
+            2. Email OTP
+          </div>
+          <div
+            className={`rounded-lg border px-2 py-1.5 text-center ${
+              pendingNotice
+                ? 'border-[#2A6F5B] bg-[#2A6F5B] text-white'
+                : 'border-[#E4DDD0] bg-[#FAF7F2] text-[#8C8275]'
+            }`}
+          >
+            3. Approval
+          </div>
+        </div>
 
         {error && (
           <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-[#F3D2C9] bg-[#FCEEE9] px-3.5 py-3 text-xs font-medium text-[#B83B20]">
@@ -162,6 +293,116 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
           </div>
         )}
 
+        {otpStep && !pendingNotice ? (
+          <form onSubmit={handleVerifyOtp} className="mt-6 space-y-4">
+            <div className="rounded-xl border border-[#D4DFEE] bg-[#EBF0FA] px-3.5 py-3 text-xs text-[#1E4193]">
+              <p className="font-semibold">
+                {otpNotice ?? `Enter the 6-digit OTP sent to ${email.trim()}`}
+              </p>
+              <p className="mt-1 font-mono text-[11px]">
+                {otpSecondsLeft > 0
+                  ? `Expires in ${String(Math.floor(otpSecondsLeft / 60)).padStart(
+                      2,
+                      '0'
+                    )}:${String(otpSecondsLeft % 60).padStart(2, '0')}`
+                  : 'OTP expired — please resend a new code.'}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]">
+                6-Digit Email OTP
+              </label>
+              <div
+                className="mt-2 grid grid-cols-6 gap-2"
+                onPaste={(e) => {
+                  const pasted = e.clipboardData
+                    .getData('text')
+                    .replace(/\D/g, '')
+                    .slice(0, 6);
+                  if (!pasted) return;
+                  e.preventDefault();
+                  setOtp(pasted);
+                  const focusIdx = Math.min(pasted.length, 5);
+                  otpInputsRef.current[focusIdx]?.focus();
+                }}
+              >
+                {Array.from({ length: 6 }, (_, idx) => {
+                  const digit = otp[idx] ?? '';
+                  return (
+                    <input
+                      key={idx}
+                      ref={(el) => {
+                        otpInputsRef.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(-1);
+                        const chars = otp.split('');
+                        while (chars.length < 6) chars.push('');
+                        chars[idx] = val;
+                        const nextOtp = chars.join('').slice(0, 6);
+                        setOtp(nextOtp);
+                        if (val && idx < 5) {
+                          otpInputsRef.current[idx + 1]?.focus();
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Backspace' && !digit && idx > 0) {
+                          otpInputsRef.current[idx - 1]?.focus();
+                        }
+                      }}
+                      aria-label={`OTP digit ${idx + 1}`}
+                      className="h-12 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] text-center font-mono text-lg font-bold text-[#171412] focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20"
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || otp.length !== 6}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#E85D3F] py-3 text-sm font-semibold text-white transition-colors hover:bg-[#D44A2C] disabled:opacity-50"
+            >
+              {loading ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <>
+                  Verify Email &amp; Complete Registration
+                  <ArrowRight className="h-4 w-4" />
+                </>
+              )}
+            </button>
+
+            <div className="flex items-center justify-between pt-1 text-xs">
+              <button
+                type="button"
+                disabled={resendCooldown > 0 || loading}
+                onClick={handleResendOtp}
+                className="font-semibold text-[#E85D3F] hover:underline disabled:text-[#8C8275] disabled:no-underline"
+              >
+                {resendCooldown > 0
+                  ? `Resend OTP (${resendCooldown}s)`
+                  : 'Resend OTP'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setOtpStep(false);
+                  setOtp('');
+                  setError(null);
+                }}
+                className="font-medium text-[#635B52] hover:text-[#171412]"
+              >
+                Edit registration details
+              </button>
+            </div>
+          </form>
+        ) : !pendingNotice ? (
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label
@@ -295,16 +536,17 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
             {loading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                Creating account...
+                Sending OTP...
               </>
             ) : (
               <>
-                Create Account
+                Send Verification OTP
                 <ArrowRight className="h-4 w-4 text-[#E85D3F] transition-transform group-hover:translate-x-0.5" />
               </>
             )}
           </button>
         </form>
+        ) : null}
 
         <div className="mt-6 border-t border-[#EFE9DE] pt-5 text-center text-sm text-[#635B52]">
           Already have an account?{' '}
