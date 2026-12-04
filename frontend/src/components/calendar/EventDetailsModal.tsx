@@ -76,42 +76,51 @@ export const EventDetailsModal: React.FC<EventDetailsModalProps> = ({
             <button
               type="button"
               onClick={() => onDuplicate(event.id)}
-              className="rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
+              className="group relative rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
               aria-label="Duplicate event"
-              title="Duplicate event"
             >
               <Copy className="h-4 w-4" />
+              <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#E4DDD0] bg-[#FFFDF9] px-2 py-1 text-[11px] font-medium text-[#171412] opacity-0 shadow-md transition-opacity duration-100 group-hover:opacity-100">
+                Duplicate event
+              </span>
             </button>
           )}
           {canUpdate && (
             <button
               type="button"
               onClick={() => onEdit(event)}
-              className="rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
+              className="group relative rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
               aria-label="Edit event"
-              title="Edit event"
             >
               <Pencil className="h-4 w-4" />
+              <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#E4DDD0] bg-[#FFFDF9] px-2 py-1 text-[11px] font-medium text-[#171412] opacity-0 shadow-md transition-opacity duration-100 group-hover:opacity-100">
+                Edit event
+              </span>
             </button>
           )}
           {canDelete && (
             <button
               type="button"
               onClick={() => onDelete(event.id)}
-              className="rounded-lg p-2 text-[#B83B20] hover:bg-[#FCEEE9]"
+              className="group relative rounded-lg p-2 text-[#B83B20] hover:bg-[#FCEEE9]"
               aria-label="Delete event"
-              title="Delete event"
             >
               <Trash2 className="h-4 w-4" />
+              <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#F3D2C9] bg-[#FFFDF9] px-2 py-1 text-[11px] font-medium text-[#B83B20] opacity-0 shadow-md transition-opacity duration-100 group-hover:opacity-100">
+                Delete event
+              </span>
             </button>
           )}
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
+            className="group relative rounded-lg p-2 text-[#635B52] hover:bg-[#F2EDE4]"
             aria-label="Close"
           >
             <X className="h-4 w-4" />
+            <span className="pointer-events-none absolute left-1/2 top-full z-20 mt-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg border border-[#E4DDD0] bg-[#FFFDF9] px-2 py-1 text-[11px] font-medium text-[#171412] opacity-0 shadow-md transition-opacity duration-100 group-hover:opacity-100">
+              Close
+            </span>
           </button>
         </div>
 

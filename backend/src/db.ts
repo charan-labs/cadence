@@ -263,6 +263,27 @@ export async function initDb(): Promise<void> {
     END;
   `);
 
+  // Issued Tokens & Expiration-Based JWT Blacklist
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS issued_tokens (
+      jti TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      role_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    )
+  `);
+
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS jwt_blacklist (
+      jti TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      reason TEXT NOT NULL DEFAULT 'permission_change',
+      created_at TEXT NOT NULL
+    )
+  `);
+
   // Database-level permanent protection triggers for protected Developer accounts
   await db.execute(`
     CREATE TRIGGER IF NOT EXISTS prevent_protected_user_delete

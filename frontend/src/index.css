@@ -16,6 +16,11 @@
     display: none;
   }
 
+  html.custom-cursor-active,
+  html.custom-cursor-active * {
+    cursor: none !important;
+  }
+
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;

@@ -116,81 +116,80 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   useEffect(() => {
     let cancelled = false;
 
+    const handleFetchJson = async <T,>(endpoint: string): Promise<T | null> => {
+      const r = await fetch(endpoint, { headers: authHeaders });
+      if (r.status === 401) {
+        if (!cancelled) onLogout();
+        return null;
+      }
+      if (!r.ok) {
+        throw new Error(
+          'Backend server is not responding on port 3001. Run "cd backend && bun run dev".'
+        );
+      }
+      return (await r.json()) as T;
+    };
+
     const load = async () => {
       try {
         const requests: Promise<void>[] = [
-          fetch('/api/calendars', { headers: authHeaders }).then(async (r) => {
-            if (r.ok && !cancelled) {
-              const d = (await r.json()) as { calendars: CalendarSource[] };
-              setCalendars(d.calendars);
-            }
-          }),
-          fetch('/api/tasks', { headers: authHeaders }).then(async (r) => {
-            if (r.ok && !cancelled) {
-              const d = (await r.json()) as { tasks: TaskItem[] };
-              setTasks(d.tasks);
-            }
-          }),
-          fetch('/api/filters', { headers: authHeaders }).then(async (r) => {
-            if (r.ok && !cancelled) {
-              const d = (await r.json()) as { filters: SavedFilterPreset[] };
-              setSavedPresets(d.filters);
-            }
-          }),
-          fetch('/api/preferences', { headers: authHeaders }).then(async (r) => {
-            if (r.ok && !cancelled) {
-              const d = (await r.json()) as { preferences: UserPreferences };
-              setPreferences(d.preferences);
-            }
-          }),
-          fetch('/api/integrations/google', { headers: authHeaders }).then(
-            async (r) => {
-              if (r.ok && !cancelled) {
-                const d = (await r.json()) as {
-                  integration: GoogleIntegration;
-                };
-                setGoogleIntegration(d.integration);
-              }
+          handleFetchJson<{ calendars: CalendarSource[] }>('/api/calendars').then(
+            (d) => {
+              if (d && !cancelled) setCalendars(d.calendars);
             }
           ),
+          handleFetchJson<{ tasks: TaskItem[] }>('/api/tasks').then((d) => {
+            if (d && !cancelled) setTasks(d.tasks);
+          }),
+          handleFetchJson<{ filters: SavedFilterPreset[] }>('/api/filters').then(
+            (d) => {
+              if (d && !cancelled) setSavedPresets(d.filters);
+            }
+          ),
+          handleFetchJson<{ preferences: UserPreferences }>(
+            '/api/preferences'
+          ).then((d) => {
+            if (d && !cancelled) setPreferences(d.preferences);
+          }),
+          handleFetchJson<{ integration: GoogleIntegration }>(
+            '/api/integrations/google'
+          ).then((d) => {
+            if (d && !cancelled) setGoogleIntegration(d.integration);
+          }),
         ];
 
         if (user.permissions.includes('events:read')) {
           requests.push(
-            fetch('/api/events', { headers: authHeaders }).then(async (r) => {
-              if (r.ok && !cancelled) {
-                const d = (await r.json()) as { events: DashboardEvent[] };
-                setEvents(d.events);
+            handleFetchJson<{ events: DashboardEvent[] }>('/api/events').then(
+              (d) => {
+                if (d && !cancelled) setEvents(d.events);
               }
-            }),
-            fetch('/api/analytics', { headers: authHeaders }).then(async (r) => {
-              if (r.ok && !cancelled) {
-                const d = (await r.json()) as { analytics: DashboardAnalytics };
-                setAnalytics(d.analytics);
-              }
+            ),
+            handleFetchJson<{ analytics: DashboardAnalytics }>(
+              '/api/analytics'
+            ).then((d) => {
+              if (d && !cancelled) setAnalytics(d.analytics);
             })
           );
         }
 
         if (canReadUsers) {
           requests.push(
-            fetch('/api/users', { headers: authHeaders }).then(async (r) => {
-              if (r.ok && !cancelled) {
-                const d = (await r.json()) as { users: ManagedUser[] };
-                setUsers(d.users);
+            handleFetchJson<{ users: ManagedUser[] }>('/api/users').then(
+              (d) => {
+                if (d && !cancelled) setUsers(d.users);
               }
-            })
+            )
           );
         }
 
         if (canManagePermissions) {
           requests.push(
-            fetch('/api/roles', { headers: authHeaders }).then(async (r) => {
-              if (r.ok && !cancelled) {
-                const d = (await r.json()) as {
-                  roles: RoleDefinition[];
-                  permissions: PermissionDefinition[];
-                };
+            handleFetchJson<{
+              roles: RoleDefinition[];
+              permissions: PermissionDefinition[];
+            }>('/api/roles').then((d) => {
+              if (d && !cancelled) {
                 setRoles(d.roles);
                 setPermissions(d.permissions);
               }
@@ -199,9 +198,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         }
 
         await Promise.all(requests);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setError('Unable to load dashboard data from backend.');
+          setError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load dashboard data from backend.'
+          );
         }
       } finally {
         if (!cancelled) {
@@ -220,6 +223,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     canReadUsers,
     canManagePermissions,
     refreshTick,
+    onLogout,
   ]);
 
   const handleCreateEvent = async (payload: Record<string, unknown>) => {

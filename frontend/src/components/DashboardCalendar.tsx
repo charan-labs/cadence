@@ -185,7 +185,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
   const isDark = preferences.theme === 'dark';
   const hourHeight = preferences.density === 'compact' ? 40 : 52;
 
-  const [view, setView] = useState<CalendarView>('week');
+  const [view, setView] = useState<CalendarView>('month');
   const [customDaysCount, setCustomDaysCount] = useState(4);
   const [currentDate, setCurrentDate] = useState<Date>(
     () => new Date(today.getFullYear(), today.getMonth(), today.getDate())
@@ -310,6 +310,11 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
     searchQuery,
     filters,
   ]);
+
+  const visibleEventDates = useMemo(
+    () => new Set(visibleEvents.map((e) => e.eventDate)),
+    [visibleEvents]
+  );
 
   const getEventColor = (evt: DashboardEvent) =>
     evt.color || calendarByCategory.get(evt.category)?.color || '#E85D3F';
@@ -598,6 +603,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                       <button
                         key={evt.id}
                         type="button"
+                        data-cursor="details"
                         draggable={canUpdate}
                         onDragStart={() => {
                           dragEventRef.current = evt;
@@ -668,6 +674,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   return (
                     <div
                       key={h}
+                      data-cursor={canCreate ? 'add' : undefined}
                       onClick={() => openCreateAtSlot(ymd, h)}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => handleDropOnSlot(ymd, h)}
@@ -710,6 +717,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   return (
                     <div
                       key={evt.id}
+                      data-cursor="details"
                       draggable={canUpdate}
                       onDragStart={() => {
                         dragEventRef.current = evt;
@@ -734,6 +742,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                       </p>
                       {canUpdate && (
                         <div
+                          data-cursor="resize"
                           onMouseDown={(e) => handleStartResize(e, evt)}
                           className="absolute bottom-0 left-0 right-0 h-2 cursor-ns-resize bg-black/0 group-hover:bg-white/25"
                           title="Drag to resize duration"
@@ -972,6 +981,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
             todayYMD={todayYMD}
             weekStartsOn={preferences.weekStartsOn}
             calendars={calendars}
+            eventDates={visibleEventDates}
             canCreate={canCreate}
             showTasksPanel={tasksOpen}
             isDark={isDark}
@@ -1038,6 +1048,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   return (
                     <div
                       key={idx}
+                      data-cursor={canCreate ? 'add' : undefined}
                       onClick={() => openCreateAtSlot(ymd, 9)}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={() => handleDropOnSlot(ymd)}
@@ -1059,6 +1070,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                           <button
                             key={evt.id}
                             type="button"
+                            data-cursor="details"
                             draggable={canUpdate}
                             onDragStart={() => {
                               dragEventRef.current = evt;
@@ -1109,6 +1121,7 @@ export const DashboardCalendar: React.FC<DashboardCalendarProps> = ({
                   <button
                     key={evt.id}
                     type="button"
+                    data-cursor="details"
                     onClick={() => setSelectedEvent(evt)}
                     className="flex w-full items-center justify-between rounded-xl border border-current/10 px-4 py-3 text-left transition-colors hover:bg-[#E85D3F]/5"
                   >

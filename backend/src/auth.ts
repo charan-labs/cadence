@@ -1,11 +1,21 @@
+import { db } from './db';
+
 const JWT_SECRET =
   Bun.env.JWT_SECRET ?? 'cadence_dev_secret_change_in_production_2026';
 
+const DEFAULT_JWT_TTL_SECONDS = Number(
+  Bun.env.JWT_TTL_SECONDS ?? 60 * 60 * 24
+);
+
 export interface TokenPayload {
+  jti: string;
   sub: string;
   email: string;
   name: string;
   roleId: string;
+  role: string;
+  permissions: string[];
+  iat: number;
   exp: number;
 }
 
@@ -37,13 +47,19 @@ async function getSigningKey(): Promise<CryptoKey> {
 }
 
 export async function signToken(
-  payload: Omit<TokenPayload, 'exp'>,
-  ttlSeconds = 60 * 60 * 24 * 7
-): Promise<string> {
+  payload: Omit<TokenPayload, 'jti' | 'iat' | 'exp'>,
+  ttlSeconds = DEFAULT_JWT_TTL_SECONDS
+): Promise<{ token: string; jti: string; expiresAt: number }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const jti = crypto.randomUUID();
+  const expiresAt = nowSec + ttlSeconds;
+
   const header = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const fullPayload: TokenPayload = {
     ...payload,
-    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+    jti,
+    iat: nowSec,
+    exp: expiresAt,
   };
   const body = toBase64Url(JSON.stringify(fullPayload));
   const data = `${header}.${body}`;
@@ -54,7 +70,25 @@ export async function signToken(
     key,
     new TextEncoder().encode(data)
   );
-  return `${data}.${toBase64Url(new Uint8Array(signature))}`;
+  const token = `${data}.${toBase64Url(new Uint8Array(signature))}`;
+
+  // Track issued token so we can blacklist it until its expiration if permissions change
+  await purgeExpiredTokenRecords(nowSec);
+  await db.execute({
+    sql: `
+      INSERT INTO issued_tokens (jti, user_id, role_id, expires_at, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `,
+    args: [
+      jti,
+      payload.sub,
+      payload.roleId,
+      expiresAt,
+      new Date().toISOString(),
+    ],
+  });
+
+  return { token, jti, expiresAt };
 }
 
 export async function verifyToken(token: string): Promise<TokenPayload | null> {
@@ -80,13 +114,132 @@ export async function verifyToken(token: string): Promise<TokenPayload | null> {
     if (!isValid) return null;
 
     const decoded = JSON.parse(fromBase64Url(body)) as TokenPayload;
-    if (decoded.exp < Math.floor(Date.now() / 1000)) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!decoded.exp || decoded.exp <= nowSec || !decoded.jti) {
       return null;
     }
     return decoded;
   } catch {
     return null;
   }
+}
+
+export async function purgeExpiredTokenRecords(
+  nowSec = Math.floor(Date.now() / 1000)
+): Promise<void> {
+  await db.execute({
+    sql: 'DELETE FROM jwt_blacklist WHERE expires_at <= ?',
+    args: [nowSec],
+  });
+  await db.execute({
+    sql: 'DELETE FROM issued_tokens WHERE expires_at <= ?',
+    args: [nowSec],
+  });
+}
+
+export async function isTokenBlacklisted(jti: string): Promise<boolean> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const res = await db.execute({
+    sql: 'SELECT jti FROM jwt_blacklist WHERE jti = ? AND expires_at > ? LIMIT 1',
+    args: [jti, nowSec],
+  });
+  return res.rows.length > 0;
+}
+
+export async function blacklistTokenByJti(
+  jti: string,
+  userId: string,
+  expiresAt: number,
+  reason = 'logout'
+): Promise<void> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (expiresAt <= nowSec) return;
+
+  await db.execute({
+    sql: `
+      INSERT OR IGNORE INTO jwt_blacklist (jti, user_id, expires_at, reason, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `,
+    args: [jti, userId, expiresAt, reason, new Date().toISOString()],
+  });
+  await db.execute({
+    sql: 'DELETE FROM issued_tokens WHERE jti = ?',
+    args: [jti],
+  });
+}
+
+export async function blacklistTokensByRole(
+  roleId: string,
+  reason = 'role_permissions_updated'
+): Promise<number> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  await purgeExpiredTokenRecords(nowSec);
+
+  const active = await db.execute({
+    sql: 'SELECT jti, user_id, expires_at FROM issued_tokens WHERE role_id = ? AND expires_at > ?',
+    args: [roleId, nowSec],
+  });
+
+  const nowIso = new Date().toISOString();
+  for (const row of active.rows) {
+    await db.execute({
+      sql: `
+        INSERT OR IGNORE INTO jwt_blacklist (jti, user_id, expires_at, reason, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `,
+      args: [
+        String(row.jti),
+        String(row.user_id),
+        Number(row.expires_at),
+        reason,
+        nowIso,
+      ],
+    });
+  }
+
+  await db.execute({
+    sql: 'DELETE FROM issued_tokens WHERE role_id = ?',
+    args: [roleId],
+  });
+
+  return active.rows.length;
+}
+
+export async function blacklistTokensByUser(
+  userId: string,
+  reason = 'user_role_changed'
+): Promise<number> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  await purgeExpiredTokenRecords(nowSec);
+
+  const active = await db.execute({
+    sql: 'SELECT jti, user_id, expires_at FROM issued_tokens WHERE user_id = ? AND expires_at > ?',
+    args: [userId, nowSec],
+  });
+
+  const nowIso = new Date().toISOString();
+  for (const row of active.rows) {
+    await db.execute({
+      sql: `
+        INSERT OR IGNORE INTO jwt_blacklist (jti, user_id, expires_at, reason, created_at)
+        VALUES (?, ?, ?, ?, ?)
+      `,
+      args: [
+        String(row.jti),
+        String(row.user_id),
+        Number(row.expires_at),
+        reason,
+        nowIso,
+      ],
+    });
+  }
+
+  await db.execute({
+    sql: 'DELETE FROM issued_tokens WHERE user_id = ?',
+    args: [userId],
+  });
+
+  return active.rows.length;
 }
 
 export async function hashPassword(password: string): Promise<string> {

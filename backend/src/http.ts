@@ -1,4 +1,4 @@
-import { verifyToken } from './auth';
+import { isTokenBlacklisted, verifyToken } from './auth';
 import { getUserWithPermissionsById, type AuthenticatedUser } from './rbac';
 
 export const CORS_HEADERS: Record<string, string> = {
@@ -27,5 +27,21 @@ export async function authenticateRequest(
   const payload = await verifyToken(token);
   if (!payload) return null;
 
-  return getUserWithPermissionsById(payload.sub);
+  // Reject if JWT has been blacklisted due to permission/role change or logout
+  if (await isTokenBlacklisted(payload.jti)) {
+    return null;
+  }
+
+  const user = await getUserWithPermissionsById(payload.sub);
+  if (!user) return null;
+
+  // Use permissions stored in the verified, non-blacklisted JWT
+  return {
+    ...user,
+    roleId: payload.roleId,
+    role: payload.role,
+    permissions: Array.isArray(payload.permissions)
+      ? payload.permissions
+      : user.permissions,
+  };
 }

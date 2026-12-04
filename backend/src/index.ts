@@ -1,5 +1,13 @@
 import { db, initDb } from './db';
-import { hashPassword, signToken, verifyPassword } from './auth';
+import {
+  blacklistTokenByJti,
+  blacklistTokensByRole,
+  blacklistTokensByUser,
+  hashPassword,
+  signToken,
+  verifyPassword,
+  verifyToken,
+} from './auth';
 import {
   getTargetUserSecurity,
   getUserWithPermissionsById,
@@ -150,14 +158,16 @@ const server = Bun.serve({
           updatedValues: { role: user.role, email: user.email },
         });
 
-        const token = await signToken({
+        const { token, expiresAt } = await signToken({
           sub: user.id,
           email: user.email,
           name: user.fullName,
           roleId: user.roleId,
+          role: user.role,
+          permissions: user.permissions,
         });
 
-        return jsonResponse({ user, token }, 201);
+        return jsonResponse({ user, token, expiresAt }, 201);
       } catch (err) {
         console.error('Register error:', err);
         return jsonResponse(
@@ -210,14 +220,16 @@ const server = Bun.serve({
           return jsonResponse({ error: 'User account not found.' }, 404);
         }
 
-        const token = await signToken({
+        const { token, expiresAt } = await signToken({
           sub: user.id,
           email: user.email,
           name: user.fullName,
           roleId: user.roleId,
+          role: user.role,
+          permissions: user.permissions,
         });
 
-        return jsonResponse({ user, token });
+        return jsonResponse({ user, token, expiresAt });
       } catch (err) {
         console.error('Login error:', err);
         return jsonResponse(
@@ -234,6 +246,26 @@ const server = Bun.serve({
         return jsonResponse({ error: 'Unauthorized.' }, 401);
       }
       return jsonResponse({ user });
+    }
+
+    // Logout (blacklist current JWT until its expiration)
+    if (url.pathname === '/api/auth/logout' && req.method === 'POST') {
+      const authHeader = req.headers.get('Authorization') ?? '';
+      const rawToken = authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7)
+        : '';
+      if (rawToken) {
+        const payload = await verifyToken(rawToken);
+        if (payload) {
+          await blacklistTokenByJti(
+            payload.jti,
+            payload.sub,
+            payload.exp,
+            'logout'
+          );
+        }
+      }
+      return jsonResponse({ ok: true });
     }
 
     // Users & Roles RBAC
@@ -351,6 +383,7 @@ const server = Bun.serve({
         sql: 'UPDATE users SET role_id = ? WHERE id = ?',
         args: [String(roleRow.id), targetId],
       });
+      await blacklistTokensByUser(targetId, 'user_role_changed');
       const updated = await getUserWithPermissionsById(targetId);
 
       if (updated) {
@@ -417,6 +450,7 @@ const server = Bun.serve({
       }
 
       const targetUser = await getUserWithPermissionsById(targetId);
+      await blacklistTokensByUser(targetId, 'user_deleted');
       await db.execute({ sql: 'DELETE FROM users WHERE id = ?', args: [targetId] });
 
       await recordAuditLog({
@@ -543,6 +577,12 @@ const server = Bun.serve({
       });
       const nextKeys = nextRp.rows.map((r) => String(r.key));
 
+      // Blacklist all active JWTs for this role until their expiration time
+      const revokedTokensCount = await blacklistTokensByRole(
+        roleId,
+        'role_permissions_updated'
+      );
+
       await recordAuditLog({
         actorId: actor.id,
         actorName: actor.fullName,
@@ -555,7 +595,12 @@ const server = Bun.serve({
         updatedValues: { permissions: nextKeys },
       });
 
-      return jsonResponse({ ok: true, roleId, permissionIds: filteredIds });
+      return jsonResponse({
+        ok: true,
+        roleId,
+        permissionIds: filteredIds,
+        revokedTokensCount,
+      });
     }
 
     // Protected Calendar, Events, Tasks, Preferences, Analytics & Google Sync routes

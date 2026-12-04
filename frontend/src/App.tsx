@@ -10,6 +10,7 @@ import { Footer } from './components/Footer';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { CustomCursor } from './components/ui/CustomCursor';
 import type { AuthUser } from './types/auth';
 
 type RoutePath = '/' | '/login' | '/register' | '/dashboard';
@@ -76,6 +77,12 @@ export function App() {
   };
 
   const handleLogout = () => {
+    if (token) {
+      void fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     setToken(null);
     setUser(null);
@@ -84,46 +91,59 @@ export function App() {
 
   if (route === '/login') {
     return (
-      <LoginPage
-        onBackHome={() => navigate('/')}
-        onSwitchToRegister={() => navigate('/register')}
-        onAuthSuccess={handleAuthSuccess}
-      />
+      <>
+        <CustomCursor />
+        <LoginPage
+          onBackHome={() => navigate('/')}
+          onSwitchToRegister={() => navigate('/register')}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      </>
     );
   }
 
   if (route === '/register') {
     return (
-      <RegisterPage
-        onBackHome={() => navigate('/')}
-        onSwitchToLogin={() => navigate('/login')}
-        onAuthSuccess={handleAuthSuccess}
-      />
+      <>
+        <CustomCursor />
+        <RegisterPage
+          onBackHome={() => navigate('/')}
+          onSwitchToLogin={() => navigate('/login')}
+          onAuthSuccess={handleAuthSuccess}
+        />
+      </>
     );
   }
 
   if (route === '/dashboard') {
     if (!user || !token) {
       return (
-        <LoginPage
-          onBackHome={() => navigate('/')}
-          onSwitchToRegister={() => navigate('/register')}
-          onAuthSuccess={handleAuthSuccess}
-        />
+        <>
+          <CustomCursor />
+          <LoginPage
+            onBackHome={() => navigate('/')}
+            onSwitchToRegister={() => navigate('/register')}
+            onAuthSuccess={handleAuthSuccess}
+          />
+        </>
       );
     }
     return (
-      <DashboardPage
-        user={user}
-        token={token}
-        onBackHome={() => navigate('/')}
-        onLogout={handleLogout}
-      />
+      <>
+        <CustomCursor />
+        <DashboardPage
+          user={user}
+          token={token}
+          onBackHome={() => navigate('/')}
+          onLogout={handleLogout}
+        />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen bg-[#F9F6F0] text-[#171412]">
+      <CustomCursor />
       <Navbar
         user={user}
         onLoginClick={() => navigate('/login')}

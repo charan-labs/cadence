@@ -28,6 +28,7 @@ interface CalendarSidebarProps {
   todayYMD: string;
   weekStartsOn: 0 | 1;
   calendars: CalendarSource[];
+  eventDates: Set<string>;
   canCreate: boolean;
   showTasksPanel: boolean;
   isDark: boolean;
@@ -66,6 +67,7 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
   todayYMD,
   weekStartsOn,
   calendars,
+  eventDates,
   canCreate,
   showTasksPanel,
   isDark,
@@ -306,13 +308,14 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
             const inMonth = day.getMonth() === miniMonth.getMonth();
             const isToday = ymd === todayYMD;
             const isSelected = ymd === selectedYMD;
+            const hasEvent = eventDates.has(ymd);
 
             return (
               <button
                 key={idx}
                 type="button"
                 onClick={() => onSelectDate(day)}
-                className={`mx-auto flex h-6 w-6 items-center justify-center rounded-full text-[11px] transition-colors ${
+                className={`relative mx-auto flex h-7 w-7 items-center justify-center rounded-full text-[11px] transition-colors ${
                   isToday
                     ? 'bg-[#E85D3F] font-bold text-white'
                     : isSelected
@@ -323,6 +326,13 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
                 }`}
               >
                 {day.getDate()}
+                {hasEvent && (
+                  <span
+                    className={`absolute bottom-0.5 h-1 w-1 rounded-full ${
+                      isToday || isSelected ? 'bg-white' : 'bg-[#2B59C3]'
+                    }`}
+                  />
+                )}
               </button>
             );
           })}
