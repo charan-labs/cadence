@@ -23,6 +23,7 @@ interface CustomSelectProps<T extends string> {
   onChange: (value: T) => void;
   icon?: React.ReactNode;
   isDark?: boolean;
+  align?: 'left' | 'right';
   className?: string;
 }
 
@@ -32,6 +33,7 @@ export function CustomSelect<T extends string>({
   onChange,
   icon,
   isDark = false,
+  align = 'left',
   className = '',
 }: CustomSelectProps<T>) {
   const [open, setOpen] = useState(false);
@@ -76,7 +78,9 @@ export function CustomSelect<T extends string>({
 
       {open && (
         <div
-          className={`absolute right-0 top-full z-50 mt-1.5 min-w-48 overflow-hidden rounded-2xl border p-1.5 shadow-xl ${
+          className={`absolute ${
+            align === 'right' ? 'right-0' : 'left-0'
+          } top-full z-50 mt-1.5 max-h-60 min-w-44 overflow-y-auto rounded-2xl border p-1.5 shadow-xl ${
             isDark
               ? 'border-white/15 bg-[#1F1C19] text-[#FFFDF9]'
               : 'border-[#E4DDD0] bg-[#FFFDF9] text-[#171412]'
@@ -318,6 +322,7 @@ interface CustomTimePickerProps {
   value: string;
   onChange: (hhmm: string) => void;
   isDark?: boolean;
+  align?: 'left' | 'right';
   className?: string;
 }
 
@@ -325,6 +330,7 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
   value,
   onChange,
   isDark = false,
+  align = 'left',
   className = '',
 }) => {
   const [open, setOpen] = useState(false);
@@ -360,7 +366,9 @@ export const CustomTimePicker: React.FC<CustomTimePickerProps> = ({
 
       {open && (
         <div
-          className={`absolute right-0 top-full z-50 mt-1.5 max-h-56 w-32 overflow-y-auto rounded-2xl border p-1.5 shadow-2xl ${
+          className={`absolute ${
+            align === 'right' ? 'right-0' : 'left-0'
+          } top-full z-50 mt-1.5 max-h-56 w-32 overflow-y-auto rounded-2xl border p-1.5 shadow-2xl ${
             isDark
               ? 'border-white/15 bg-[#1F1C19] text-[#FFFDF9]'
               : 'border-[#E4DDD0] bg-[#FFFDF9] text-[#171412]'

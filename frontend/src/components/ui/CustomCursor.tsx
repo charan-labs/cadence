@@ -7,6 +7,7 @@ import {
   Pencil,
   Lock,
   Eye,
+  Copy,
 } from 'lucide-react';
 
 type CursorMode =
@@ -15,6 +16,7 @@ type CursorMode =
   | 'text'
   | 'add'
   | 'details'
+  | 'duplicate'
   | 'delete'
   | 'edit'
   | 'grab'
@@ -53,6 +55,9 @@ function detectCursorMode(target: EventTarget | null): CursorMode {
   const btnText =
     target.closest<HTMLElement>('button, a')?.textContent?.trim() ?? '';
 
+  if (/duplicate|copy/i.test(ariaLabel)) {
+    return 'duplicate';
+  }
   if (/delete|remove|revoke/i.test(ariaLabel) || /^delete/i.test(btnText)) {
     return 'delete';
   }
@@ -82,6 +87,10 @@ const ACTION_BADGES: Partial<
   details: {
     bg: 'bg-[#171412] text-white',
     icon: <Eye className="h-2.5 w-2.5" />,
+  },
+  duplicate: {
+    bg: 'bg-[#7C3AED] text-white',
+    icon: <Copy className="h-2.5 w-2.5" />,
   },
   delete: {
     bg: 'bg-[#B83B20] text-white',

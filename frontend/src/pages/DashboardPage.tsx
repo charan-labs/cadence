@@ -496,14 +496,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   return (
     <div
-      className={`min-h-screen transition-colors ${
+      className={`min-h-screen transition-colors print:min-h-0 print:bg-white print:text-[#171412] ${
         isDark
           ? 'bg-[#141210] text-[#FFFDF9]'
           : 'bg-[#F9F6F0] text-[#171412]'
       }`}
     >
       <header
-        className={`sticky top-0 z-40 border-b backdrop-blur-xl ${
+        className={`sticky top-0 z-40 border-b backdrop-blur-xl print:hidden ${
           isDark
             ? 'border-white/10 bg-[#141210]/90'
             : 'border-[#E4DDD0] bg-[#F9F6F0]/90'
@@ -520,11 +520,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               Home
             </button>
             <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E85D3F] text-[#FFFDF9]">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E85D3F] text-[#FFFDF9]">
                 <Shield className="h-4 w-4" />
               </div>
-              <span className="font-display text-base font-bold">
-                Cadence Workspace
+              <span className="font-display text-sm font-bold sm:text-base">
+                Cadence
+                <span className="hidden sm:inline"> Workspace</span>
               </span>
             </div>
           </div>
@@ -548,59 +549,61 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </header>
 
-      <main className="mx-auto max-w-360 px-4 py-6 sm:px-6 lg:px-8">
-        <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-current/10 pb-4">
+      <main className="mx-auto max-w-360 px-3 py-4 sm:px-6 sm:py-6 lg:px-8 print:max-w-none print:px-0 print:py-0">
+        <div className="mb-5 grid grid-cols-3 gap-1.5 border-b border-current/10 pb-3 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:pb-4 print:hidden">
           <button
             type="button"
             onClick={() => setActiveTab('calendar')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
               activeTab === 'calendar'
                 ? 'bg-[#E85D3F] text-white shadow-xs'
                 : 'border border-current/15 hover:text-[#E85D3F]'
             }`}
           >
-            <Calendar className="h-4 w-4" />
-            Calendar
+            <Calendar className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="truncate">Calendar</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('people')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
               activeTab === 'people'
                 ? 'bg-[#E85D3F] text-white shadow-xs'
                 : 'border border-current/15 hover:text-[#E85D3F]'
             }`}
           >
-            <UserCheck className="h-4 w-4" />
-            People &amp; Schedules
+            <UserCheck className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="truncate sm:hidden">People</span>
+            <span className="hidden sm:inline">People &amp; Schedules</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('analytics')}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
               activeTab === 'analytics'
                 ? 'bg-[#E85D3F] text-white shadow-xs'
                 : 'border border-current/15 hover:text-[#E85D3F]'
             }`}
           >
-            <BarChart3 className="h-4 w-4" />
-            Analytics
+            <BarChart3 className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+            <span className="truncate">Analytics</span>
           </button>
 
           {canReadLogs && (
             <button
               type="button"
               onClick={() => setActiveTab('logs')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
                 activeTab === 'logs'
                   ? 'bg-[#E85D3F] text-white shadow-xs'
                   : 'border border-current/15 hover:text-[#E85D3F]'
               }`}
             >
-              <History className="h-4 w-4" />
-              Activity Logs
+              <History className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate sm:hidden">Logs</span>
+              <span className="hidden sm:inline">Activity Logs</span>
             </button>
           )}
 
@@ -608,16 +611,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('users')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
                 activeTab === 'users'
                   ? 'bg-[#E85D3F] text-white shadow-xs'
                   : 'border border-current/15 hover:text-[#E85D3F]'
               }`}
             >
-              <Users className="h-4 w-4" />
-              {user.permissions.includes('users:read:all')
-                ? 'Users & Roles'
-                : 'Admin Accounts'}
+              <Users className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate sm:hidden">Users</span>
+              <span className="hidden sm:inline">
+                {user.permissions.includes('users:read:all')
+                  ? 'Users & Roles'
+                  : 'Admin Accounts'}
+              </span>
             </button>
           )}
 
@@ -625,14 +631,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('permissions')}
-              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-all ${
+              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-semibold transition-all sm:px-4 sm:text-sm ${
                 activeTab === 'permissions'
                   ? 'bg-[#E85D3F] text-white shadow-xs'
                   : 'border border-current/15 hover:text-[#E85D3F]'
               }`}
             >
-              <KeyRound className="h-4 w-4" />
-              Permissions
+              <KeyRound className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+              <span className="truncate">Permissions</span>
             </button>
           )}
         </div>

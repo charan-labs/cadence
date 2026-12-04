@@ -10,29 +10,66 @@ import {
 } from 'lucide-react';
 import type { GoogleIntegration, UserPreferences } from '../../types/dashboard';
 import { TIMEZONES } from '../../utils/calendarUtils';
+import { CustomSelect, CustomTimePicker } from '../ui/CustomPickers';
 
 interface SettingsAndSyncModalProps {
   isOpen: boolean;
   preferences: UserPreferences;
   googleIntegration: GoogleIntegration;
   token: string;
+  currentYear: number;
+  currentMonth: number;
   onClose: () => void;
   onUpdatePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
   onResetPreferences: () => Promise<void>;
   onImportIcsSuccess: () => void;
   onGoogleSyncChange: () => void;
+  onPrintMonths: (months: number[]) => void;
 }
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+const FULL_MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
   isOpen,
   preferences,
   googleIntegration,
   token,
+  currentYear,
+  currentMonth,
   onClose,
   onUpdatePreferences,
   onResetPreferences,
   onImportIcsSuccess,
   onGoogleSyncChange,
+  onPrintMonths,
 }) => {
   const [tab, setTab] = useState<'general' | 'google' | 'import_export'>(
     'general'
@@ -47,6 +84,12 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [printScope, setPrintScope] = useState<
+    'this_month' | 'select_months' | 'all_months'
+  >('this_month');
+  const [selectedPrintMonths, setSelectedPrintMonths] = useState<number[]>(() => [
+    currentMonth,
+  ]);
 
   if (!isOpen) return null;
 
@@ -161,7 +204,7 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171412]/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#171412]/45 p-4 backdrop-blur-xs print:hidden"
       role="dialog"
       aria-modal="true"
     >
@@ -219,35 +262,38 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="font-semibold text-[#635B52]">Theme</label>
-                <select
+                <CustomSelect
                   value={preferences.theme}
-                  onChange={(e) =>
+                  options={[
+                    { value: 'light', label: 'Warm Light' },
+                    { value: 'dark', label: 'Obsidian Dark' },
+                  ]}
+                  onChange={(val) =>
                     onUpdatePreferences({
-                      theme: e.target.value as 'light' | 'dark',
+                      theme: val as 'light' | 'dark',
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
-                >
-                  <option value="light">Warm Light</option>
-                  <option value="dark">Obsidian Dark</option>
-                </select>
+                  className="mt-1 w-full"
+                />
               </div>
               <div>
                 <label className="font-semibold text-[#635B52]">
                   Week Starts On
                 </label>
-                <select
-                  value={preferences.weekStartsOn}
-                  onChange={(e) =>
+                <CustomSelect
+                  value={String(preferences.weekStartsOn)}
+                  options={[
+                    { value: '0', label: 'Sunday' },
+                    { value: '1', label: 'Monday' },
+                  ]}
+                  onChange={(val) =>
                     onUpdatePreferences({
-                      weekStartsOn: Number(e.target.value) as 0 | 1,
+                      weekStartsOn: Number(val) as 0 | 1,
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
-                >
-                  <option value={0}>Sunday</option>
-                  <option value={1}>Monday</option>
-                </select>
+                  align="right"
+                  className="mt-1 w-full"
+                />
               </div>
             </div>
 
@@ -256,34 +302,32 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                 <label className="font-semibold text-[#635B52]">
                   Time Zone
                 </label>
-                <select
+                <CustomSelect
                   value={preferences.timezone}
-                  onChange={(e) =>
-                    onUpdatePreferences({ timezone: e.target.value })
-                  }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
-                >
-                  {TIMEZONES.map((tz) => (
-                    <option key={tz.value} value={tz.value}>
-                      {tz.label}
-                    </option>
-                  ))}
-                </select>
+                  options={TIMEZONES.map((tz) => ({
+                    value: tz.value,
+                    label: tz.label,
+                  }))}
+                  onChange={(val) => onUpdatePreferences({ timezone: val })}
+                  className="mt-1 w-full"
+                />
               </div>
               <div>
                 <label className="font-semibold text-[#635B52]">Density</label>
-                <select
+                <CustomSelect
                   value={preferences.density}
-                  onChange={(e) =>
+                  options={[
+                    { value: 'comfortable', label: 'Comfortable' },
+                    { value: 'compact', label: 'Compact' },
+                  ]}
+                  onChange={(val) =>
                     onUpdatePreferences({
-                      density: e.target.value as 'comfortable' | 'compact',
+                      density: val as 'comfortable' | 'compact',
                     })
                   }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2"
-                >
-                  <option value="comfortable">Comfortable</option>
-                  <option value="compact">Compact</option>
-                </select>
+                  align="right"
+                  className="mt-1 w-full"
+                />
               </div>
             </div>
 
@@ -292,26 +336,26 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
                 <label className="font-semibold text-[#635B52]">
                   Working Hours Start
                 </label>
-                <input
-                  type="time"
+                <CustomTimePicker
                   value={preferences.workingHoursStart}
-                  onChange={(e) =>
-                    onUpdatePreferences({ workingHoursStart: e.target.value })
+                  onChange={(val) =>
+                    onUpdatePreferences({ workingHoursStart: val })
                   }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 font-mono"
+                  align="left"
+                  className="mt-1 w-full"
                 />
               </div>
               <div>
                 <label className="font-semibold text-[#635B52]">
                   Working Hours End
                 </label>
-                <input
-                  type="time"
+                <CustomTimePicker
                   value={preferences.workingHoursEnd}
-                  onChange={(e) =>
-                    onUpdatePreferences({ workingHoursEnd: e.target.value })
+                  onChange={(val) =>
+                    onUpdatePreferences({ workingHoursEnd: val })
                   }
-                  className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 font-mono"
+                  align="right"
+                  className="mt-1 w-full"
                 />
               </div>
             </div>
@@ -476,14 +520,127 @@ export const SettingsAndSyncModal: React.FC<SettingsAndSyncModalProps> = ({
               />
             </label>
 
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="flex w-full items-center justify-between rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 font-semibold hover:bg-[#F2EDE4]"
-            >
-              <span>Print Calendar</span>
-              <Printer className="h-4 w-4 text-[#E85D3F]" />
-            </button>
+            <div className="rounded-2xl border border-[#E4DDD0] bg-[#FAF7F2] p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="font-semibold text-[#171412]">
+                    Print Calendar ({currentYear})
+                  </h4>
+                  <p className="mt-0.5 text-[11px] text-[#635B52]">
+                    Choose which months to print in portrait layout.
+                  </p>
+                </div>
+                <Printer className="h-4 w-4 shrink-0 text-[#E85D3F]" />
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    ['this_month', 'This Month'],
+                    ['select_months', 'Select Months'],
+                    ['all_months', 'All Months'],
+                  ] as const
+                ).map(([scopeKey, label]) => (
+                  <button
+                    key={scopeKey}
+                    type="button"
+                    onClick={() => setPrintScope(scopeKey)}
+                    className={`rounded-xl border px-2.5 py-2 text-[11px] font-semibold transition-colors ${
+                      printScope === scopeKey
+                        ? 'border-[#171412] bg-[#171412] text-white'
+                        : 'border-[#E4DDD0] bg-[#FFFDF9] text-[#635B52] hover:border-[#CFC5B4]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {printScope === 'select_months' && (
+                <div className="mt-3 space-y-2 rounded-xl border border-[#E4DDD0] bg-[#FFFDF9] p-3">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-[#635B52]">
+                      Select months ({selectedPrintMonths.length} selected)
+                    </span>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedPrintMonths([
+                            0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
+                          ])
+                        }
+                        className="font-semibold text-[#E85D3F] hover:underline"
+                      >
+                        All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPrintMonths([])}
+                        className="font-semibold text-[#8C8275] hover:text-[#171412]"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {SHORT_MONTHS.map((mLabel, mIdx) => {
+                      const active = selectedPrintMonths.includes(mIdx);
+                      return (
+                        <button
+                          key={mLabel}
+                          type="button"
+                          onClick={() =>
+                            setSelectedPrintMonths((prev) =>
+                              prev.includes(mIdx)
+                                ? prev.filter((x) => x !== mIdx)
+                                : [...prev, mIdx].sort((a, b) => a - b)
+                            )
+                          }
+                          className={`rounded-lg border py-1.5 font-mono text-[11px] font-semibold transition-colors ${
+                            active
+                              ? 'border-[#E85D3F] bg-[#FCEEE9] text-[#B83B20]'
+                              : 'border-[#E4DDD0] bg-[#FAF7F2] text-[#635B52] hover:border-[#CFC5B4]'
+                          }`}
+                        >
+                          {mLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={
+                  printScope === 'select_months' &&
+                  selectedPrintMonths.length === 0
+                }
+                onClick={() => {
+                  const months =
+                    printScope === 'all_months'
+                      ? [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+                      : printScope === 'select_months'
+                      ? [...selectedPrintMonths].sort((a, b) => a - b)
+                      : [currentMonth];
+                  onClose();
+                  onPrintMonths(months);
+                }}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-[#E85D3F] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#D44A2C] disabled:opacity-50"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>
+                  {printScope === 'all_months'
+                    ? `Print All 12 Months (${currentYear})`
+                    : printScope === 'select_months'
+                    ? `Print Selected (${selectedPrintMonths.length} ${
+                        selectedPrintMonths.length === 1 ? 'month' : 'months'
+                      })`
+                    : `Print ${FULL_MONTHS[currentMonth]} ${currentYear}`}
+                </span>
+              </button>
+            </div>
           </div>
         )}
       </div>

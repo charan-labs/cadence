@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X, Share2, Trash2, UserPlus } from 'lucide-react';
 import type { CalendarShare, CalendarSource } from '../../types/dashboard';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { CustomSelect } from '../ui/CustomPickers';
 
 interface ShareCalendarModalProps {
   calendar: CalendarSource | null;
@@ -119,20 +120,19 @@ export const ShareCalendarModal: React.FC<ShareCalendarModalProps> = ({
             className="w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3.5 py-2.5 text-sm focus:border-[#E85D3F] focus:outline-none"
           />
           <div className="flex gap-2">
-            <select
+            <CustomSelect
               value={permissionLevel}
-              onChange={(e) =>
-                setPermissionLevel(
-                  e.target.value as CalendarShare['permissionLevel']
-                )
+              options={[
+                { value: 'view_only', label: 'View only (Free/Busy)' },
+                { value: 'view_details', label: 'View event details' },
+                { value: 'make_changes', label: 'Make changes to events' },
+                { value: 'manage_sharing', label: 'Manage sharing' },
+              ]}
+              onChange={(val) =>
+                setPermissionLevel(val as CalendarShare['permissionLevel'])
               }
-              className="flex-1 rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-medium"
-            >
-              <option value="view_only">View only (Free/Busy)</option>
-              <option value="view_details">View event details</option>
-              <option value="make_changes">Make changes to events</option>
-              <option value="manage_sharing">Manage sharing</option>
-            </select>
+              className="flex-1"
+            />
             <button
               type="submit"
               disabled={saving}

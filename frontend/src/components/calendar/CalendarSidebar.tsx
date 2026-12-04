@@ -22,6 +22,7 @@ import {
   getMonthGridDays,
 } from '../../utils/calendarUtils';
 import { ConfirmDeleteModal } from '../ui/ConfirmDeleteModal';
+import { CustomSelect } from '../ui/CustomPickers';
 
 interface CalendarSidebarProps {
   selectedDate: Date;
@@ -386,18 +387,17 @@ export const CalendarSidebar: React.FC<CalendarSidebarProps> = ({
               placeholder="Calendar name..."
               className="w-full rounded-lg border border-[#E4DDD0] bg-white px-2.5 py-1.5 text-xs focus:border-[#E85D3F] focus:outline-none"
             />
-            <select
+            <CustomSelect
               value={newCalCategory}
-              onChange={(e) =>
-                setNewCalCategory(e.target.value as DashboardEventCategory)
-              }
-              className="w-full rounded-lg border border-[#E4DDD0] bg-white px-2 py-1 text-[11px]"
-            >
-              <option value="college">College</option>
-              <option value="work">Work</option>
-              <option value="meetings">Meetings</option>
-              <option value="personal">Personal</option>
-            </select>
+              options={[
+                { value: 'college', label: 'College' },
+                { value: 'work', label: 'Work' },
+                { value: 'meetings', label: 'Meetings' },
+                { value: 'personal', label: 'Personal' },
+              ]}
+              onChange={(val) => setNewCalCategory(val as DashboardEventCategory)}
+              className="w-full"
+            />
             <div className="flex items-center justify-between gap-1">
               <div className="flex gap-1">
                 {CALENDAR_COLOR_SWATCHES.slice(0, 5).map((sw) => (

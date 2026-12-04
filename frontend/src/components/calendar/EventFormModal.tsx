@@ -9,6 +9,11 @@ import type {
   RecurrenceRule,
 } from '../../types/dashboard';
 import { CALENDAR_COLOR_SWATCHES } from '../../utils/calendarUtils';
+import {
+  CustomDatePicker,
+  CustomSelect,
+  CustomTimePicker,
+} from '../ui/CustomPickers';
 
 interface EventFormModalProps {
   isOpen: boolean;
@@ -255,53 +260,40 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
                 Calendar
               </label>
-              <select
+              <CustomSelect
                 value={category}
-                onChange={(e) =>
-                  setCategory(e.target.value as DashboardEventCategory)
-                }
-                className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-medium"
-              >
-                {calendars.map((c) => (
-                  <option key={c.id} value={c.category}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
-                Date
-              </label>
-              <input
-                type="date"
-                required
-                value={eventDate}
-                onChange={(e) => setEventDate(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-medium"
+                onChange={(val) => setCategory(val as DashboardEventCategory)}
+                options={calendars.map((c) => ({
+                  value: c.category,
+                  label: c.name,
+                }))}
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
+                Date
+              </label>
+              <CustomDatePicker value={eventDate} onChange={setEventDate} />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-[#635B52]">
                 Recurrence
               </label>
-              <select
+              <CustomSelect
                 value={recurrenceRule}
-                onChange={(e) =>
-                  setRecurrenceRule(e.target.value as RecurrenceRule)
-                }
-                className="mt-1 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-2 text-xs font-medium"
-              >
-                <option value="none">Does not repeat</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-                <option value="yearly">Yearly</option>
-                <option value="custom">Custom (every N days)</option>
-              </select>
+                onChange={(val) => setRecurrenceRule(val as RecurrenceRule)}
+                options={[
+                  { value: 'none', label: 'Does not repeat' },
+                  { value: 'daily', label: 'Daily' },
+                  { value: 'weekly', label: 'Weekly' },
+                  { value: 'monthly', label: 'Monthly' },
+                  { value: 'yearly', label: 'Yearly' },
+                  { value: 'custom', label: 'Custom (every N days)' },
+                ]}
+              />
             </div>
           </div>
 
@@ -335,20 +327,16 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
 
             {!isAllDay && (
               <div className="flex items-center gap-2">
-                <input
-                  type="time"
-                  required
+                <CustomTimePicker
                   value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
-                  className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-1.5 text-xs font-mono"
+                  onChange={setStartTime}
+                  className="w-24"
                 />
                 <span className="text-xs text-[#8C8275]">to</span>
-                <input
-                  type="time"
-                  required
+                <CustomTimePicker
                   value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
-                  className="rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-3 py-1.5 text-xs font-mono"
+                  onChange={setEndTime}
+                  className="w-24"
                 />
               </div>
             )}
