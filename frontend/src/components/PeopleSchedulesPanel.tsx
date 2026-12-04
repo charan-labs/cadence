@@ -140,7 +140,7 @@ export const PeopleSchedulesPanel: React.FC<PeopleSchedulesPanelProps> = ({
               className="w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] py-2 pl-9 pr-3 text-xs focus:border-[#E85D3F] focus:bg-white focus:outline-none"
             />
           </div>
-          {departmentList.length > 0 && (
+          {departmentList.length > 1 && (
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               <button
                 type="button"

@@ -926,7 +926,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             )}
 
             {activeTab === 'logs' && canReadLogs && (
-              <ActivityLogsPanel token={token} departments={departments} />
+              <ActivityLogsPanel
+                token={token}
+                departments={departments}
+                isCentralAdmin={isCentralAdmin}
+              />
             )}
 
             {activeTab === 'analytics' && user.role !== 'User' && (

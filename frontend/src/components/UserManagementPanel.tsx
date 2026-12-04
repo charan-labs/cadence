@@ -129,33 +129,37 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE9DE] pt-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedDept('')}
-              className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
-                selectedDept === ''
-                  ? 'bg-[#171412] text-white'
-                  : 'border border-[#E4DDD0] bg-[#FAF7F2] text-[#635B52]'
-              }`}
-            >
-              All Departments ({users.length})
-            </button>
-            {userDeptNames.map((d) => (
+          {!isDepartmentHod && userDeptNames.length > 1 ? (
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                key={d}
                 type="button"
-                onClick={() => setSelectedDept(d)}
+                onClick={() => setSelectedDept('')}
                 className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
-                  selectedDept === d
-                    ? 'bg-[#E85D3F] text-white'
+                  selectedDept === ''
+                    ? 'bg-[#171412] text-white'
                     : 'border border-[#E4DDD0] bg-[#FAF7F2] text-[#635B52]'
                 }`}
               >
-                {d}
+                All Departments ({users.length})
               </button>
-            ))}
-          </div>
+              {userDeptNames.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setSelectedDept(d)}
+                  className={`rounded-full px-3 py-1 font-mono text-[11px] font-semibold ${
+                    selectedDept === d
+                      ? 'bg-[#E85D3F] text-white'
+                      : 'border border-[#E4DDD0] bg-[#FAF7F2] text-[#635B52]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div />
+          )}
 
           <div className="flex items-center gap-1.5">
             {(

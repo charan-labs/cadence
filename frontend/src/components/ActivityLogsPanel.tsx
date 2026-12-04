@@ -13,6 +13,7 @@ import { CustomDatePicker, CustomSelect } from './ui/CustomPickers';
 interface ActivityLogsPanelProps {
   token: string;
   departments: Department[];
+  isCentralAdmin?: boolean;
 }
 
 const ACTION_OPTIONS = [
@@ -41,6 +42,7 @@ const ROLE_OPTIONS = [
 export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({
   token,
   departments,
+  isCentralAdmin = false,
 }) => {
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,8 +178,8 @@ export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({
         </div>
       </div>
 
-      {/* Department Filter Pills */}
-      {(() => {
+      {/* Department Filter Pills (Central Admin only) */}
+      {isCentralAdmin && (() => {
         const deptNames = Array.from(
           new Set([
             ...departments.map((d) => d.name),
