@@ -84,7 +84,7 @@ export function hasPermission(
 export function isCentralAdmin(user: AuthenticatedUser): boolean {
   return (
     user.role === 'Developer' ||
-    user.role === 'Super Admin' ||
+    user.role === 'Mgmt' ||
     hasPermission(user, 'departments:manage')
   );
 }

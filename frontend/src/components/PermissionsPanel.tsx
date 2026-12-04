@@ -37,8 +37,8 @@ function formatPermissionTitle(key: string): string {
 
 function getRoleIcon(roleName: string) {
   if (roleName === 'Developer') return Lock;
-  if (roleName === 'Super Admin') return Crown;
-  if (roleName === 'Admin') return Shield;
+  if (roleName === 'Mgmt') return Crown;
+  if (roleName === 'HOD' || roleName === 'Coordinator / Faculty') return Shield;
   return UserIcon;
 }
 

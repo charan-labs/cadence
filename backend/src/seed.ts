@@ -3,19 +3,19 @@ import { hashPassword } from './auth';
 
 const ROLES = [
   { id: 'role_developer', name: 'Developer', rank: 100, isProtected: 1 },
-  { id: 'role_super_admin', name: 'Super Admin', rank: 75, isProtected: 0 },
-  { id: 'role_manager', name: 'Manager', rank: 65, isProtected: 0 },
-  { id: 'role_admin', name: 'Admin', rank: 50, isProtected: 0 },
-  { id: 'role_user', name: 'User', rank: 10, isProtected: 0 },
+  { id: 'role_super_admin', name: 'Mgmt', rank: 75, isProtected: 0 },
+  { id: 'role_manager', name: 'HOD', rank: 65, isProtected: 0 },
+  { id: 'role_admin', name: 'Coordinator / Faculty', rank: 50, isProtected: 0 },
+  { id: 'role_user', name: 'Student', rank: 10, isProtected: 0 },
 ];
 
 const PERMISSIONS = [
   { id: 'perm_users_read_all', key: 'users:read:all', description: 'View complete list of all users' },
-  { id: 'perm_users_read_admins', key: 'users:read:admins', description: 'View Admin and User accounts' },
-  { id: 'perm_users_promote_super_admin', key: 'users:promote:super_admin', description: 'Promote or demote users to Super Admin' },
-  { id: 'perm_users_promote_admin', key: 'users:promote:admin', description: 'Promote or demote users to Admin' },
-  { id: 'perm_users_delete_super_admin', key: 'users:delete:super_admin', description: 'Delete Super Admin accounts' },
-  { id: 'perm_users_delete_admin', key: 'users:delete:admin', description: 'Delete Admin and User accounts' },
+  { id: 'perm_users_read_admins', key: 'users:read:admins', description: 'View HOD, Coordinator / Faculty, and Student accounts' },
+  { id: 'perm_users_promote_super_admin', key: 'users:promote:super_admin', description: 'Promote or demote users to Mgmt' },
+  { id: 'perm_users_promote_admin', key: 'users:promote:admin', description: 'Assign HOD, Coordinator / Faculty, and Student roles' },
+  { id: 'perm_users_delete_super_admin', key: 'users:delete:super_admin', description: 'Delete Mgmt accounts' },
+  { id: 'perm_users_delete_admin', key: 'users:delete:admin', description: 'Delete HOD, Coordinator / Faculty, and Student accounts' },
   { id: 'perm_permissions_manage_all', key: 'permissions:manage:all', description: 'Manage permissions for all non-protected roles' },
   { id: 'perm_permissions_manage_admin', key: 'permissions:manage:admin', description: 'Manage Admin role permissions' },
   { id: 'perm_events_read', key: 'events:read', description: 'View calendar and scheduled events' },

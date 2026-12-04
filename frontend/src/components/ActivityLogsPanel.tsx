@@ -33,10 +33,10 @@ const ACTION_OPTIONS = [
 const ROLE_OPTIONS = [
   { value: '', label: 'All Roles' },
   { value: 'Developer', label: 'Developer' },
-  { value: 'Super Admin', label: 'Super Admin' },
-  { value: 'Manager', label: 'Manager (HOD)' },
-  { value: 'Admin', label: 'Admin (Faculty/Coord)' },
-  { value: 'User', label: 'User (Student)' },
+  { value: 'Mgmt', label: 'Mgmt' },
+  { value: 'HOD', label: 'HOD' },
+  { value: 'Coordinator / Faculty', label: 'Coordinator / Faculty' },
+  { value: 'Student', label: 'Student' },
 ];
 
 export const ActivityLogsPanel: React.FC<ActivityLogsPanelProps> = ({

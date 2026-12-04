@@ -104,7 +104,7 @@ export const RegisterPage: React.FC<RegisterPageProps> = ({
       if (data.pendingVerification) {
         setPendingNotice(
           data.message ??
-            'Account created! A Super Admin will verify your account and assign your role before you can sign in.'
+            'Account created! Mgmt or your Department HOD will verify your account and assign your role before you can sign in.'
         );
         return;
       }

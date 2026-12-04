@@ -20,18 +20,18 @@ interface UserManagementPanelProps {
 
 const ROLE_BADGE: Record<string, string> = {
   Developer: 'bg-[#171412] text-[#FFFDF9]',
-  'Super Admin': 'bg-[#FCEEE9] text-[#B83B20] border border-[#F3D2C9]',
-  Manager: 'bg-[#FDF4EB] text-[#9A5212] border border-[#F0D3B4]',
-  Admin: 'bg-[#EBF0FA] text-[#1E4193] border border-[#D4DFEE]',
-  User: 'bg-[#F2EDE4] text-[#635B52] border border-[#E4DDD0]',
+  Mgmt: 'bg-[#FCEEE9] text-[#B83B20] border border-[#F3D2C9]',
+  HOD: 'bg-[#FDF4EB] text-[#9A5212] border border-[#F0D3B4]',
+  'Coordinator / Faculty': 'bg-[#EBF0FA] text-[#1E4193] border border-[#D4DFEE]',
+  Student: 'bg-[#F2EDE4] text-[#635B52] border border-[#E4DDD0]',
 };
 
 const ROLE_DISPLAY: Record<string, string> = {
   Developer: 'Developer',
-  'Super Admin': 'Super Admin (Mgmt)',
-  Manager: 'Manager (HOD)',
-  Admin: 'Admin (Coordinator / Faculty)',
-  User: 'User (Student / Viewer)',
+  Mgmt: 'Mgmt',
+  HOD: 'HOD',
+  'Coordinator / Faculty': 'Coordinator / Faculty',
+  Student: 'Student',
 };
 
 export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
@@ -76,16 +76,16 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
   ).sort();
 
   const assignableRoles = canPromoteSuperAdmin
-    ? ['Super Admin', 'Manager', 'Admin', 'User']
+    ? ['Mgmt', 'HOD', 'Coordinator / Faculty', 'Student']
     : canPromoteAdmin
-    ? ['Manager', 'Admin', 'User']
+    ? ['HOD', 'Coordinator / Faculty', 'Student']
     : isDepartmentHod
-    ? ['Admin', 'User']
+    ? ['Coordinator / Faculty', 'Student']
     : [];
 
   const canDeleteTarget = (u: ManagedUser) => {
     if (u.isProtected || u.role === 'Developer') return false;
-    if (u.role === 'Super Admin') return canDeleteSuperAdmin;
+    if (u.role === 'Mgmt') return canDeleteSuperAdmin;
     return canDeleteAdmin || canDeleteSuperAdmin;
   };
 
@@ -114,18 +114,18 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
           <Users className="h-5 w-5 text-[#E85D3F]" />
           <h2 className="font-display text-xl font-bold text-[#171412]">
             {canPromoteSuperAdmin
-              ? 'All Users, Super Admins & Admins'
+              ? 'All Users & Role Management'
               : isDepartmentHod
               ? 'Department Registrations & Members'
-              : 'Admin & User Accounts'}
+              : 'College Users & HOD Management'}
           </h2>
         </div>
         <p className="mt-1 text-sm text-[#635B52]">
           {canPromoteSuperAdmin
-            ? 'Verify new registrations, assign departments and roles, and appoint HODs (Managers) per department.'
+            ? 'Verify new registrations, assign departments and roles, and appoint HODs per department.'
             : isDepartmentHod
-            ? 'Verify new registrations in your department and assign Faculty/Coordinator (Admin) or Student (User) roles.'
-            : 'Verify registrations, assign departments, and appoint HODs (Managers) or Faculty/Coordinators.'}
+            ? 'Verify new registrations in your department and assign Coordinator / Faculty or Student roles.'
+            : 'Verify registrations, assign departments, and appoint HODs, Coordinator / Faculty, or Student roles.'}
         </p>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#EFE9DE] pt-3">
@@ -231,7 +231,7 @@ export const UserManagementPanel: React.FC<UserManagementPanelProps> = ({
                       {deptUsers.map((u) => {
                 const isBusy = busyUserId === u.id;
                 const badgeClass =
-                  ROLE_BADGE[u.role] ?? ROLE_BADGE.User;
+                  ROLE_BADGE[u.role] ?? ROLE_BADGE.Student;
                 const canModifyRole =
                   !u.isProtected &&
                   u.role !== 'Developer' &&

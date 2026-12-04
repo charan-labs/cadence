@@ -88,11 +88,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 }) => {
   const canManageDepartments =
     user.role === 'Developer' ||
-    user.role === 'Super Admin' ||
+    user.role === 'Mgmt' ||
     user.permissions.includes('departments:manage');
   const isCentralAdmin = canManageDepartments;
   const canApprove =
-    (isCentralAdmin || user.role === 'Manager') &&
+    (isCentralAdmin || user.role === 'HOD') &&
     user.permissions.includes('events:approve');
   const canSubmit = user.permissions.includes('events:submit');
   const canReadUsers =
@@ -758,7 +758,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           )}
 
-          {user.role !== 'User' && (
+          {user.role !== 'Student' && (
             <button
               type="button"
               onClick={() => setActiveTab('people')}
@@ -774,7 +774,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           )}
 
-          {user.role !== 'User' && (
+          {user.role !== 'Student' && (
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
@@ -920,7 +920,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               />
             )}
 
-            {activeTab === 'people' && user.role !== 'User' && (
+            {activeTab === 'people' && user.role !== 'Student' && (
               <PeopleSchedulesPanel
                 token={token}
                 onReturnToFullCalendar={() => setActiveTab('calendar')}
@@ -935,7 +935,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               />
             )}
 
-            {activeTab === 'analytics' && user.role !== 'User' && (
+            {activeTab === 'analytics' && user.role !== 'Student' && (
               <AnalyticsPanel
                 analytics={analytics}
                 token={token}

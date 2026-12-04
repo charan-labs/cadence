@@ -127,7 +127,7 @@ const server = Bun.serve({
         }
 
         const defaultRoleRes = await db.execute({
-          sql: "SELECT id FROM roles WHERE name = 'User' LIMIT 1",
+          sql: "SELECT id FROM roles WHERE name = 'Student' LIMIT 1",
           args: [],
         });
         const defaultRoleRow = defaultRoleRes.rows[0];
@@ -183,7 +183,7 @@ const server = Bun.serve({
           },
         });
 
-        // Notify Super Admins, Developers, and the department's HOD (Manager)
+        // Notify Mgmt, Developers, and the department's HOD
         const adminsRes = await db.execute({
           sql: `
             SELECT u.id, u.email
@@ -191,8 +191,8 @@ const server = Bun.serve({
             JOIN roles r ON r.id = u.role_id
             WHERE u.is_verified = 1
               AND (
-                r.name IN ('Super Admin', 'Developer')
-                OR (r.name = 'Manager' AND LOWER(u.department) = LOWER(?))
+                r.name IN ('Mgmt', 'Developer')
+                OR (r.name = 'HOD' AND LOWER(u.department) = LOWER(?))
               )
           `,
           args: [department],
@@ -211,7 +211,7 @@ const server = Bun.serve({
           {
             pendingVerification: true,
             message:
-              'Account created! A Super Admin will verify your account and assign your role before you can sign in.',
+              'Account created! Mgmt or your Department HOD will verify your account and assign your role before you can sign in.',
           },
           201
         );
@@ -233,20 +233,20 @@ const server = Bun.serve({
           password?: string;
         };
 
-        const identifier =
-          (body.identifier ?? body.email)?.trim().toLowerCase() ?? '';
+        const email =
+          (body.email ?? body.identifier)?.trim().toLowerCase() ?? '';
         const password = body.password ?? '';
 
-        if (!identifier || !password) {
+        if (!email || !password) {
           return jsonResponse(
-            { error: 'Email/username and password are required.' },
+            { error: 'Email and password are required.' },
             400
           );
         }
 
         const result = await db.execute({
-          sql: 'SELECT id, password_hash, is_verified FROM users WHERE email = ? OR username = ? LIMIT 1',
-          args: [identifier, identifier],
+          sql: 'SELECT id, password_hash, is_verified FROM users WHERE email = ? LIMIT 1',
+          args: [email],
         });
 
         const row = result.rows[0];
@@ -266,7 +266,7 @@ const server = Bun.serve({
           return jsonResponse(
             {
               error:
-                'Your account is pending verification by the Super Admin. Please wait for approval.',
+                'Your account is pending verification by Mgmt or your Department HOD. Please wait for approval.',
             },
             403
           );
@@ -354,7 +354,7 @@ const server = Bun.serve({
                  r.id AS role_id, r.name AS role_name, r.rank AS role_rank
           FROM users u
           JOIN roles r ON r.id = u.role_id
-          WHERE r.name IN ('Manager', 'Admin', 'User') AND u.is_protected = 0
+          WHERE r.name IN ('HOD', 'Coordinator / Faculty', 'Student') AND u.is_protected = 0
           ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
         `)
         : await db.execute({
@@ -364,7 +364,7 @@ const server = Bun.serve({
               FROM users u
               JOIN roles r ON r.id = u.role_id
               WHERE LOWER(u.department) = LOWER(?)
-                AND r.name IN ('Admin', 'User')
+                AND r.name IN ('Coordinator / Faculty', 'Student')
                 AND u.is_protected = 0
               ORDER BY u.is_verified ASC, r.rank DESC, u.created_at ASC
             `,
@@ -399,11 +399,11 @@ const server = Bun.serve({
         hasPermission(actor, 'users:promote:admin') ||
         hasPermission(actor, 'users:promote:super_admin');
       const canHodVerify =
-        actor.role === 'Manager' && hasPermission(actor, 'events:approve');
+        actor.role === 'HOD' && hasPermission(actor, 'events:approve');
 
       if (!canSuperOrAdminVerify && !canHodVerify) {
         return jsonResponse(
-          { error: 'Forbidden: only Super Admin or Department HOD can verify user accounts.' },
+          { error: 'Forbidden: only Mgmt or Department HOD can verify user accounts.' },
           403
         );
       }
@@ -451,9 +451,9 @@ const server = Bun.serve({
         if (rRow && Number(rRow.is_protected) !== 1) {
           const rName = String(rRow.name);
           const allowed =
-            rName === 'Super Admin'
+            rName === 'Mgmt'
               ? hasPermission(actor, 'users:promote:super_admin')
-              : rName === 'Manager'
+              : rName === 'HOD'
               ? canSuperOrAdminVerify
               : true;
           if (allowed) {
@@ -590,22 +590,22 @@ const server = Bun.serve({
       const canPromoteSuperAdmin = hasPermission(actor, 'users:promote:super_admin');
       const canPromoteAdmin = hasPermission(actor, 'users:promote:admin');
       const isHodManager =
-        actor.role === 'Manager' && hasPermission(actor, 'events:approve');
+        actor.role === 'HOD' && hasPermission(actor, 'events:approve');
 
-      if (targetRoleName === 'Super Admin' && !canPromoteSuperAdmin) {
+      if (targetRoleName === 'Mgmt' && !canPromoteSuperAdmin) {
         return jsonResponse(
-          { error: 'Forbidden: Only the Developer can promote or demote Super Admin accounts.' },
+          { error: 'Forbidden: Only the Developer can promote or demote Mgmt accounts.' },
           403
         );
       }
-      if (targetRoleName === 'Manager' && !canPromoteAdmin && !canPromoteSuperAdmin) {
+      if (targetRoleName === 'HOD' && !canPromoteAdmin && !canPromoteSuperAdmin) {
         return jsonResponse(
-          { error: 'Forbidden: Only Super Admin can appoint HOD Managers.' },
+          { error: 'Forbidden: Only Mgmt can appoint HODs.' },
           403
         );
       }
       if (
-        (targetRoleName === 'Admin' || targetRoleName === 'User') &&
+        (targetRoleName === 'Coordinator / Faculty' || targetRoleName === 'Student') &&
         !canPromoteAdmin &&
         !canPromoteSuperAdmin &&
         !isHodManager
@@ -683,14 +683,16 @@ const server = Bun.serve({
 
       const canDeleteSuperAdmin = hasPermission(actor, 'users:delete:super_admin');
       const canDeleteAdmin = hasPermission(actor, 'users:delete:admin');
-      if (target.roleName === 'Super Admin' && !canDeleteSuperAdmin) {
+      if (target.roleName === 'Mgmt' && !canDeleteSuperAdmin) {
         return jsonResponse(
-          { error: 'Forbidden: Only the Developer can delete Super Admin accounts.' },
+          { error: 'Forbidden: Only the Developer can delete Mgmt accounts.' },
           403
         );
       }
       if (
-        (target.roleName === 'Admin' || target.roleName === 'User') &&
+        (target.roleName === 'HOD' ||
+          target.roleName === 'Coordinator / Faculty' ||
+          target.roleName === 'Student') &&
         !canDeleteAdmin &&
         !canDeleteSuperAdmin
       ) {

@@ -157,7 +157,7 @@ export async function handleAuditAndPeopleRoutes(
   if (url.pathname === '/api/people' && req.method === 'GET') {
     const centralAdmin = isCentralAdmin(actor);
     const canSeeDeptStaff =
-      actor.role === 'Manager' || actor.role === 'Admin';
+      actor.role === 'HOD' || actor.role === 'Coordinator / Faculty';
 
     let sql = `
       SELECT u.id, u.full_name, u.username, u.email, u.department, r.name AS role_name
@@ -209,7 +209,7 @@ export async function handleAuditAndPeopleRoutes(
 
     // Enforce authorization: regular Users can only view their own schedule; non-Developers cannot inspect Developer
     const safeIds =
-      actor.role === 'User' ? [actor.id] : requestedIds;
+      actor.role === 'Student' ? [actor.id] : requestedIds;
 
     const schedules: Array<{
       person: {

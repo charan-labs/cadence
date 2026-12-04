@@ -465,7 +465,7 @@ export async function handleEventsRoutes(
     const department = centralAdmin ? requestedDept : actor.department;
     const canPublishDirectly =
       centralAdmin ||
-      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'));
+      (actor.role === 'HOD' && hasPermission(actor, 'events:approve'));
     const approvalStatus = canPublishDirectly ? 'approved' : 'pending';
 
     let resolvedCalendarId = body.calendarId?.trim() ?? '';
@@ -572,8 +572,8 @@ export async function handleEventsRoutes(
           SELECT u.id, u.email
           FROM users u
           JOIN roles r ON r.id = u.role_id
-          WHERE (r.name = 'Manager' AND LOWER(u.department) = LOWER(?))
-             OR r.name = 'Super Admin'
+          WHERE (r.name = 'HOD' AND LOWER(u.department) = LOWER(?))
+             OR r.name = 'Mgmt'
         `,
         args: [department],
       });
@@ -682,7 +682,7 @@ export async function handleEventsRoutes(
 
     const dupApproval =
       isCentralAdmin(actor) ||
-      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'))
+      (actor.role === 'HOD' && hasPermission(actor, 'events:approve'))
         ? 'approved'
         : 'pending';
 
@@ -773,10 +773,10 @@ export async function handleEventsRoutes(
   ) {
     const canReviewAsHodOrAdmin =
       isCentralAdmin(actor) ||
-      (actor.role === 'Manager' && hasPermission(actor, 'events:approve'));
+      (actor.role === 'HOD' && hasPermission(actor, 'events:approve'));
     if (!canReviewAsHodOrAdmin) {
       return jsonResponse(
-        { error: 'Forbidden: only the Department HOD (Manager) or Super Admin can approve events.' },
+        { error: 'Forbidden: only the Department HOD or Mgmt can approve events.' },
         403
       );
     }

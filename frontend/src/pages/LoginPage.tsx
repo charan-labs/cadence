@@ -14,7 +14,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   onSwitchToRegister,
   onAuthSuccess,
 }) => {
-  const [identifier, setIdentifier] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -24,8 +24,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (!identifier.trim() || !password) {
-      setError('Please enter your email or username and password.');
+    if (!email.trim() || !password) {
+      setError('Please enter your email and password.');
       return;
     }
 
@@ -34,7 +34,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: identifier.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password }),
       });
 
       const data = (await res.json()) as Partial<AuthResponse> & {
@@ -81,19 +81,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
             <label
-              htmlFor="login-identifier"
+              htmlFor="login-email"
               className="block text-xs font-semibold uppercase tracking-wider text-[#635B52]"
             >
-              Email or Username
+              Email
             </label>
             <input
-              id="login-identifier"
-              type="text"
-              autoComplete="username"
+              id="login-email"
+              type="email"
+              autoComplete="email"
               required
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="username or email@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@college.edu"
               className="mt-1.5 w-full rounded-xl border border-[#E4DDD0] bg-[#FAF7F2] px-4 py-3 text-sm text-[#171412] placeholder:text-[#A39A8E] focus:border-[#E85D3F] focus:bg-[#FFFDF9] focus:outline-none focus:ring-2 focus:ring-[#E85D3F]/20"
             />
           </div>

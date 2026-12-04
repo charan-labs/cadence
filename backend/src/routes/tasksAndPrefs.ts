@@ -298,7 +298,7 @@ export async function handleTasksAndPrefsRoutes(
     }
 
     const centralAdmin = isCentralAdmin(actor);
-    const isStudentOrViewer = actor.role === 'User';
+    const isStudentOrViewer = actor.role === 'Student';
 
     const eventsRes = centralAdmin
       ? await db.execute(
@@ -393,7 +393,7 @@ export async function handleTasksAndPrefsRoutes(
       const entry = deptMap.get(deptKey);
       if (entry) {
         entry.memberCount++;
-        if (String(u.role_name) === 'Manager') {
+        if (String(u.role_name) === 'HOD') {
           entry.hodName = String(u.full_name);
         }
       }
@@ -461,7 +461,7 @@ export async function handleTasksAndPrefsRoutes(
   }
 
   if (url.pathname === '/api/reports/export' && req.method === 'GET') {
-    if (!hasPermission(actor, 'events:read') || actor.role === 'User') {
+    if (!hasPermission(actor, 'events:read') || actor.role === 'Student') {
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
