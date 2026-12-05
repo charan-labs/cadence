@@ -29,6 +29,16 @@ import {
 } from './routes/notifications';
 import { sendOtpEmail } from './email';
 import { recordAuditLog } from './audit';
+import {
+  checkAuthBackoff,
+  checkSlidingWindowLimit,
+  getClientIp,
+  getRateLimitConfig,
+  rateLimitResponse,
+  recordAuthFailure,
+  resetAuthBackoff,
+} from './rateLimit';
+import { PATTERNS, parseValidatedJson } from './validate';
 
 const OTP_EXPIRY_MINUTES = 10;
 const OTP_RESEND_COOLDOWN_SECONDS = 30;
@@ -62,13 +72,18 @@ await initDb();
 const server = Bun.serve({
   port: PORT,
   async fetch(req) {
+    try {
     const url = new URL(req.url);
+    const rl = getRateLimitConfig();
+    const clientIp = getClientIp(req);
 
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
+      const pub = checkSlidingWindowLimit(`pub:${clientIp}`, rl.publicMax, rl.publicWindowMs);
+      if (!pub.allowed) return rateLimitResponse(pub.retryAfterSeconds);
       try {
         await db.execute('SELECT 1');
         return jsonResponse({ ok: true, database: 'turso-connected' });
@@ -79,6 +94,8 @@ const server = Bun.serve({
     }
 
     if (url.pathname === '/api/departments/public' && req.method === 'GET') {
+      const pub = checkSlidingWindowLimit(`pub:${clientIp}`, rl.publicMax, rl.publicWindowMs);
+      if (!pub.allowed) return rateLimitResponse(pub.retryAfterSeconds);
       const departments = await listAllDepartments();
       return jsonResponse({ departments });
     }
@@ -86,49 +103,53 @@ const server = Bun.serve({
     // Register
     if (url.pathname === '/api/auth/register' && req.method === 'POST') {
       try {
-        const body = (await req.json()) as {
-          fullName?: string;
+        const ipLimit = checkSlidingWindowLimit(`auth-ip:${clientIp}`, rl.authIpMax, rl.authWindowMs);
+        if (!ipLimit.allowed) return rateLimitResponse(ipLimit.retryAfterSeconds);
+
+        const parsed = await parseValidatedJson<{
+          fullName: string;
           username?: string;
-          email?: string;
-          password?: string;
+          email: string;
+          password: string;
           department?: string;
           designation?: string;
-        };
+        }>(req, {
+          fullName: { type: 'string', required: true, minLength: 2, maxLength: 100 },
+          username: {
+            type: 'string',
+            maxLength: 30,
+            pattern: PATTERNS.username,
+            patternMessage:
+              'Username must be 3-30 characters (lowercase letters, numbers, ., _, -).',
+          },
+          email: {
+            type: 'string',
+            required: true,
+            maxLength: 254,
+            pattern: PATTERNS.email,
+            patternMessage: 'Please enter a valid email address.',
+          },
+          password: { type: 'string', required: true, trim: false, minLength: 8, maxLength: 128 },
+          department: { type: 'string', maxLength: 80 },
+          designation: { type: 'string', maxLength: 80 },
+        });
+        if (!parsed.ok) {
+          return jsonResponse({ error: parsed.error }, 400);
+        }
 
-        const fullName = body.fullName?.trim() ?? '';
-        const email = body.email?.trim().toLowerCase() ?? '';
-        const rawUsername = body.username?.trim().toLowerCase() ?? '';
-        const password = body.password ?? '';
-        const department = body.department?.trim() || 'Computer Science';
-        const designation = body.designation?.trim() || 'Faculty';
+        const fullName = parsed.data.fullName;
+        const email = parsed.data.email.toLowerCase();
+        const rawUsername = (parsed.data.username ?? '').toLowerCase();
+        const password = parsed.data.password;
+        const department = parsed.data.department || 'Computer Science';
+        const designation = parsed.data.designation || 'Faculty';
 
-        if (fullName.length < 2) {
-          return jsonResponse(
-            { error: 'Please enter your full name (at least 2 characters).' },
-            400
-          );
-        }
-        if (!isValidEmail(email)) {
-          return jsonResponse(
-            { error: 'Please enter a valid email address.' },
-            400
-          );
-        }
-        if (rawUsername && !isValidUsername(rawUsername)) {
-          return jsonResponse(
-            {
-              error:
-                'Username must be 3-30 characters (lowercase letters, numbers, ., _, -).',
-            },
-            400
-          );
-        }
-        if (password.length < 8) {
-          return jsonResponse(
-            { error: 'Password must be at least 8 characters long.' },
-            400
-          );
-        }
+        const acctLimit = checkSlidingWindowLimit(
+          `auth-acct:reg:${email}`,
+          rl.authAccountMax,
+          rl.authWindowMs
+        );
+        if (!acctLimit.allowed) return rateLimitResponse(acctLimit.retryAfterSeconds);
 
         const existing = await db.execute({
           sql: rawUsername
@@ -206,9 +227,7 @@ const server = Bun.serve({
           return jsonResponse(
             {
               error:
-                mailErr instanceof Error
-                  ? mailErr.message
-                  : 'Unable to send verification OTP email.',
+                'Unable to send verification OTP email right now. Please try again later.',
             },
             503
           );
@@ -233,16 +252,45 @@ const server = Bun.serve({
     // Verify Registration Email OTP
     if (url.pathname === '/api/auth/verify-otp' && req.method === 'POST') {
       try {
-        const body = (await req.json()) as { email?: string; otp?: string };
-        const email = body.email?.trim().toLowerCase() ?? '';
-        const otp = body.otp?.trim() ?? '';
+        const ipLimit = checkSlidingWindowLimit(`auth-ip:${clientIp}`, rl.authIpMax, rl.authWindowMs);
+        if (!ipLimit.allowed) return rateLimitResponse(ipLimit.retryAfterSeconds);
 
-        if (!email || !/^\d{6}$/.test(otp)) {
-          return jsonResponse(
-            { error: 'Valid email and 6-digit OTP are required.' },
-            400
+        const parsed = await parseValidatedJson<{ email: string; otp: string }>(req, {
+          email: {
+            type: 'string',
+            required: true,
+            maxLength: 254,
+            pattern: PATTERNS.email,
+            patternMessage: 'Valid email and 6-digit OTP are required.',
+          },
+          otp: {
+            type: 'string',
+            required: true,
+            pattern: PATTERNS.otp,
+            patternMessage: 'Valid email and 6-digit OTP are required.',
+          },
+        });
+        if (!parsed.ok) {
+          return jsonResponse({ error: parsed.error }, 400);
+        }
+
+        const email = parsed.data.email.toLowerCase();
+        const otp = parsed.data.otp;
+
+        const backoff = checkAuthBackoff(`otp:${clientIp}:${email}`);
+        if (!backoff.allowed) {
+          return rateLimitResponse(
+            backoff.retryAfterSeconds,
+            `Too many failed OTP attempts. Please wait ${backoff.retryAfterSeconds}s before trying again.`
           );
         }
+
+        const acctLimit = checkSlidingWindowLimit(
+          `auth-acct:otp:${email}`,
+          rl.authAccountMax,
+          rl.authWindowMs
+        );
+        if (!acctLimit.allowed) return rateLimitResponse(acctLimit.retryAfterSeconds);
 
         const otpRes = await db.execute({
           sql: 'SELECT * FROM email_otps WHERE email = ? LIMIT 1',
@@ -276,6 +324,7 @@ const server = Bun.serve({
 
         const candidateHash = hashOtp(email, otp);
         if (candidateHash !== String(otpRow.otp_hash)) {
+          recordAuthFailure(`otp:${clientIp}:${email}`, rl.authAccountMax);
           const nextAttempts = attempts + 1;
           await db.execute({
             sql: 'UPDATE email_otps SET attempts = ? WHERE email = ?',
@@ -342,6 +391,7 @@ const server = Bun.serve({
           sql: 'DELETE FROM email_otps WHERE email = ?',
           args: [email],
         });
+        resetAuthBackoff(`otp:${clientIp}:${email}`);
 
         const user = await getUserWithPermissionsById(id);
         if (!user) {
@@ -409,11 +459,29 @@ const server = Bun.serve({
     // Resend Registration Email OTP
     if (url.pathname === '/api/auth/resend-otp' && req.method === 'POST') {
       try {
-        const body = (await req.json()) as { email?: string };
-        const email = body.email?.trim().toLowerCase() ?? '';
-        if (!email) {
-          return jsonResponse({ error: 'Email is required.' }, 400);
+        const ipLimit = checkSlidingWindowLimit(`auth-ip:${clientIp}`, rl.authIpMax, rl.authWindowMs);
+        if (!ipLimit.allowed) return rateLimitResponse(ipLimit.retryAfterSeconds);
+
+        const parsed = await parseValidatedJson<{ email: string }>(req, {
+          email: {
+            type: 'string',
+            required: true,
+            maxLength: 254,
+            pattern: PATTERNS.email,
+            patternMessage: 'Please enter a valid email address.',
+          },
+        });
+        if (!parsed.ok) {
+          return jsonResponse({ error: parsed.error }, 400);
         }
+        const email = parsed.data.email.toLowerCase();
+
+        const acctLimit = checkSlidingWindowLimit(
+          `auth-acct:resend:${email}`,
+          rl.authAccountMax,
+          rl.authWindowMs
+        );
+        if (!acctLimit.allowed) return rateLimitResponse(acctLimit.retryAfterSeconds);
 
         const otpRes = await db.execute({
           sql: 'SELECT * FROM email_otps WHERE email = ? LIMIT 1',
@@ -490,10 +558,7 @@ const server = Bun.serve({
         console.error('Resend OTP error:', err);
         return jsonResponse(
           {
-            error:
-              err instanceof Error
-                ? err.message
-                : 'Unable to resend OTP right now.',
+            error: 'Unable to resend OTP right now. Please try again later.',
           },
           500
         );
@@ -503,15 +568,29 @@ const server = Bun.serve({
     // Login
     if (url.pathname === '/api/auth/login' && req.method === 'POST') {
       try {
-        const body = (await req.json()) as {
-          identifier?: string;
-          email?: string;
-          password?: string;
-        };
+        const ipLimit = checkSlidingWindowLimit(`auth-ip:${clientIp}`, rl.authIpMax, rl.authWindowMs);
+        if (!ipLimit.allowed) return rateLimitResponse(ipLimit.retryAfterSeconds);
 
-        const email =
-          (body.email ?? body.identifier)?.trim().toLowerCase() ?? '';
-        const password = body.password ?? '';
+        const parsed = await parseValidatedJson<{
+          email?: string;
+          identifier?: string;
+          password: string;
+        }>(req, {
+          email: {
+            type: 'string',
+            maxLength: 254,
+            pattern: PATTERNS.email,
+            patternMessage: 'Please enter a valid email address.',
+          },
+          identifier: { type: 'string', maxLength: 254 },
+          password: { type: 'string', required: true, trim: false, minLength: 1, maxLength: 128 },
+        });
+        if (!parsed.ok) {
+          return jsonResponse({ error: parsed.error }, 400);
+        }
+
+        const email = (parsed.data.email ?? parsed.data.identifier ?? '').toLowerCase();
+        const password = parsed.data.password;
 
         if (!email || !password) {
           return jsonResponse(
@@ -520,6 +599,21 @@ const server = Bun.serve({
           );
         }
 
+        const backoff = checkAuthBackoff(`login:${clientIp}:${email}`);
+        if (!backoff.allowed) {
+          return rateLimitResponse(
+            backoff.retryAfterSeconds,
+            `Too many failed sign-in attempts. Please wait ${backoff.retryAfterSeconds}s before trying again.`
+          );
+        }
+
+        const acctLimit = checkSlidingWindowLimit(
+          `auth-acct:login:${email}`,
+          rl.authAccountMax,
+          rl.authWindowMs
+        );
+        if (!acctLimit.allowed) return rateLimitResponse(acctLimit.retryAfterSeconds);
+
         const result = await db.execute({
           sql: 'SELECT id, password_hash, is_verified FROM users WHERE email = ? LIMIT 1',
           args: [email],
@@ -527,6 +621,7 @@ const server = Bun.serve({
 
         const row = result.rows[0];
         if (!row) {
+          recordAuthFailure(`login:${clientIp}:${email}`, rl.authAccountMax);
           return jsonResponse({ error: 'Invalid credentials.' }, 401);
         }
 
@@ -535,8 +630,11 @@ const server = Bun.serve({
           String(row.password_hash)
         );
         if (!isValid) {
+          recordAuthFailure(`login:${clientIp}:${email}`, rl.authAccountMax);
           return jsonResponse({ error: 'Invalid credentials.' }, 401);
         }
+
+        resetAuthBackoff(`login:${clientIp}:${email}`);
 
         if (Number(row.is_verified ?? 1) === 0) {
           return jsonResponse(
@@ -708,10 +806,15 @@ const server = Bun.serve({
         );
       }
 
-      const body = (await req.json()) as {
+      const parsed = await parseValidatedJson<{
         roleName?: string;
         department?: string;
-      };
+      }>(req, {
+        roleName: { type: 'string', maxLength: 60 },
+        department: { type: 'string', maxLength: 80 },
+      });
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+      const body = parsed.data;
       const nextDept = canSuperOrAdminVerify
         ? body.department?.trim() || targetDetails.department
         : targetDetails.department;
@@ -788,11 +891,11 @@ const server = Bun.serve({
       const targetId = url.pathname
         .slice('/api/users/'.length, -'/department'.length)
         .trim();
-      const body = (await req.json()) as { department?: string };
-      const department = body.department?.trim() ?? '';
-      if (!department) {
-        return jsonResponse({ error: 'Department is required.' }, 400);
-      }
+      const parsed = await parseValidatedJson<{ department: string }>(req, {
+        department: { type: 'string', required: true, minLength: 2, maxLength: 80 },
+      });
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+      const department = parsed.data.department;
 
       const targetSec = await getTargetUserSecurity(targetId);
       if (!targetSec.exists) {
@@ -847,8 +950,11 @@ const server = Bun.serve({
         );
       }
 
-      const body = (await req.json()) as { roleName?: string };
-      const roleName = body.roleName?.trim() ?? '';
+      const parsed = await parseValidatedJson<{ roleName: string }>(req, {
+        roleName: { type: 'string', required: true, minLength: 2, maxLength: 60 },
+      });
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+      const roleName = parsed.data.roleName;
       const roleRes = await db.execute({
         sql: 'SELECT id, name, rank, is_protected FROM roles WHERE name = ? LIMIT 1',
         args: [roleName],
@@ -1080,8 +1186,11 @@ const server = Bun.serve({
         );
       }
 
-      const body = (await req.json()) as { permissionIds?: string[] };
-      const requestedIds = Array.isArray(body.permissionIds) ? body.permissionIds : [];
+      const parsed = await parseValidatedJson<{ permissionIds: string[] }>(req, {
+        permissionIds: { type: 'array', required: true, maxItems: 100, itemType: 'string' },
+      });
+      if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+      const requestedIds = parsed.data.permissionIds;
       const validPermsRes = await db.execute('SELECT id FROM permissions');
       const allowedSet = new Set(validPermsRes.rows.map((r) => String(r.id)));
       const filteredIds = requestedIds.filter((id) => allowedSet.has(id));
@@ -1138,6 +1247,11 @@ const server = Bun.serve({
       return jsonResponse({ error: 'Unauthorized.' }, 401);
     }
 
+    const apiLimit = checkSlidingWindowLimit(`api:${actor.id}`, rl.apiMax, rl.apiWindowMs);
+    if (!apiLimit.allowed) {
+      return rateLimitResponse(apiLimit.retryAfterSeconds);
+    }
+
     const notifRes = await handleNotificationsRoutes(req, url, actor);
     if (notifRes) return notifRes;
 
@@ -1160,6 +1274,13 @@ const server = Bun.serve({
     if (apRes) return apRes;
 
     return jsonResponse({ error: 'Not found' }, 404);
+    } catch (err) {
+      console.error('Unhandled request error:', err);
+      return jsonResponse(
+        { error: 'An internal server error occurred. Please try again later.' },
+        500
+      );
+    }
   },
 });
 

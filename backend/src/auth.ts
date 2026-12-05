@@ -1,7 +1,12 @@
 import { db } from './db';
 
-const JWT_SECRET =
-  Bun.env.JWT_SECRET ?? 'cadence_dev_secret_change_in_production_2026';
+const rawJwtSecret = Bun.env.JWT_SECRET?.trim();
+if (!rawJwtSecret || rawJwtSecret.length < 16) {
+  throw new Error(
+    'Missing or weak JWT_SECRET environment variable (must be at least 16 characters).'
+  );
+}
+const JWT_SECRET = rawJwtSecret;
 
 const DEFAULT_JWT_TTL_SECONDS = Number(
   Bun.env.JWT_TTL_SECONDS ?? 60 * 60 * 24

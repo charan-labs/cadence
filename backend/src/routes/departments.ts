@@ -2,6 +2,7 @@ import { db } from '../db';
 import { jsonResponse } from '../http';
 import { recordAuditLog } from '../audit';
 import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
+import { PATTERNS, parseValidatedJson } from '../validate';
 
 export async function listAllDepartments() {
   const res = await db.execute(
@@ -34,21 +35,24 @@ export async function handleDepartmentsRoutes(
       );
     }
 
-    const body = (await req.json()) as {
-      name?: string;
-      code?: string;
+    const parsed = await parseValidatedJson<{
+      name: string;
+      code: string;
       color?: string;
-    };
-    const name = body.name?.trim() ?? '';
-    const code = (body.code?.trim() ?? '').toUpperCase();
-    const color = body.color?.trim() || '#2B59C3';
+    }>(req, {
+      name: { type: 'string', required: true, minLength: 2, maxLength: 80 },
+      code: { type: 'string', required: true, minLength: 2, maxLength: 16 },
+      color: {
+        type: 'string',
+        pattern: PATTERNS.hexColor,
+        patternMessage: 'Color must be a 6-digit hex code like #2B59C3.',
+      },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
 
-    if (name.length < 2 || code.length < 2) {
-      return jsonResponse(
-        { error: 'Department name and code (min 2 chars) are required.' },
-        400
-      );
-    }
+    const name = parsed.data.name;
+    const code = parsed.data.code.toUpperCase();
+    const color = parsed.data.color || '#2B59C3';
 
     const dup = await db.execute({
       sql: 'SELECT id FROM departments WHERE LOWER(name) = LOWER(?) OR LOWER(code) = LOWER(?) LIMIT 1',
@@ -114,15 +118,25 @@ export async function handleDepartmentsRoutes(
       return jsonResponse({ error: 'Department not found.' }, 404);
     }
 
-    const body = (await req.json()) as {
+    const parsed = await parseValidatedJson<{
       name?: string;
       code?: string;
       color?: string;
-    };
+    }>(req, {
+      name: { type: 'string', minLength: 2, maxLength: 80 },
+      code: { type: 'string', minLength: 2, maxLength: 16 },
+      color: {
+        type: 'string',
+        pattern: PATTERNS.hexColor,
+        patternMessage: 'Color must be a 6-digit hex code like #2B59C3.',
+      },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+
     const oldName = String(existing.name);
-    const name = body.name?.trim() || oldName;
-    const code = (body.code?.trim() || String(existing.code)).toUpperCase();
-    const color = body.color?.trim() || String(existing.color);
+    const name = parsed.data.name || oldName;
+    const code = (parsed.data.code || String(existing.code)).toUpperCase();
+    const color = parsed.data.color || String(existing.color);
 
     await db.execute({
       sql: 'UPDATE departments SET name = ?, code = ?, color = ? WHERE id = ?',

@@ -257,12 +257,15 @@ export async function handleGoogleSyncRoutes(
 
       return jsonResponse({ ok: true, imported, exported, lastSyncedAt: now });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sync failed';
+      console.error('Google sync error:', err);
       await db.execute({
         sql: 'UPDATE google_integrations SET last_error = ? WHERE user_id = ?',
-        args: [msg.slice(0, 140), actor.id],
+        args: ['Google Calendar sync failed', actor.id],
       });
-      return jsonResponse({ error: msg }, 500);
+      return jsonResponse(
+        { error: 'Google Calendar sync failed. Please check your credentials and try again.' },
+        500
+      );
     }
   }
 

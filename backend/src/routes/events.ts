@@ -3,6 +3,7 @@ import { jsonResponse } from '../http';
 import { recordAuditLog } from '../audit';
 import { hasPermission, isCentralAdmin, type AuthenticatedUser } from '../rbac';
 import { sendNotification } from './notifications';
+import { PATTERNS, parseValidatedJson, type FieldRule } from '../validate';
 
 const VALID_CATEGORIES = new Set([
   'college',
@@ -29,6 +30,48 @@ const VALID_RECURRENCE = new Set([
   'yearly',
   'custom',
 ]);
+
+const EVENT_BASE_SCHEMA: Record<string, FieldRule> = {
+  calendarId: { type: 'string', maxLength: 100 },
+  title: { type: 'string', minLength: 2, maxLength: 140 },
+  description: { type: 'string', maxLength: 4000 },
+  category: {
+    type: 'string',
+    enum: ['college', 'work', 'meetings', 'personal', 'clubs', 'holidays'],
+  },
+  eventType: {
+    type: 'string',
+    enum: ['event', 'focus', 'out_of_office', 'working_location', 'appointment'],
+  },
+  eventDate: {
+    type: 'string',
+    pattern: PATTERNS.ymdDate,
+    patternMessage: 'eventDate must be in YYYY-MM-DD format.',
+  },
+  startTime: {
+    type: 'string',
+    pattern: PATTERNS.hhmmTime,
+    patternMessage: 'startTime must be in HH:MM (24h) format.',
+  },
+  endTime: {
+    type: 'string',
+    pattern: PATTERNS.hhmmTime,
+    patternMessage: 'endTime must be in HH:MM (24h) format.',
+  },
+  isAllDay: { type: 'boolean' },
+  color: { type: 'string', maxLength: 20 },
+  location: { type: 'string', maxLength: 200 },
+  attachments: { type: 'array', maxItems: 20, itemType: 'attachment' },
+  recurrenceRule: {
+    type: 'string',
+    enum: ['none', 'daily', 'weekly', 'monthly', 'yearly', 'custom'],
+  },
+  recurrenceInterval: { type: 'number', integer: true, min: 1, max: 365 },
+  reminders: { type: 'array', maxItems: 10, itemType: 'number' },
+  participantEmails: { type: 'array', maxItems: 100, itemType: 'string' },
+  status: { type: 'string', maxLength: 40 },
+  department: { type: 'string', maxLength: 80 },
+};
 
 const VALID_RSVP = new Set(['pending', 'accepted', 'declined', 'tentative']);
 
@@ -263,8 +306,11 @@ export async function handleEventsRoutes(
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
-    const body = (await req.json()) as { icsContent?: string };
-    const raw = body.icsContent ?? '';
+    const parsed = await parseValidatedJson<{ icsContent: string }>(req, {
+      icsContent: { type: 'string', required: true, trim: false, minLength: 1, maxLength: 500000 },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+    const raw = parsed.data.icsContent;
     const blocks = raw.split('BEGIN:VEVENT').slice(1);
     let importedCount = 0;
     let skippedCount = 0;
@@ -337,17 +383,24 @@ export async function handleEventsRoutes(
       return jsonResponse({ error: 'Forbidden.' }, 403);
     }
 
-    const body = (await req.json()) as {
-      date?: string;
+    const parsed = await parseValidatedJson<{
+      date: string;
       durationMinutes?: number;
       participantEmails?: string[];
-    };
+    }>(req, {
+      date: {
+        type: 'string',
+        required: true,
+        pattern: PATTERNS.ymdDate,
+        patternMessage: 'date must be in YYYY-MM-DD format.',
+      },
+      durationMinutes: { type: 'number', integer: true, min: 15, max: 240 },
+      participantEmails: { type: 'array', maxItems: 50, itemType: 'string' },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
 
-    const date = body.date?.trim() ?? '';
-    const duration = Math.max(15, Math.min(240, body.durationMinutes ?? 60));
-    if (!date) {
-      return jsonResponse({ error: 'Date is required.' }, 400);
-    }
+    const date = parsed.data.date;
+    const duration = parsed.data.durationMinutes ?? 60;
 
     const eventsRes = await db.execute({
       sql: 'SELECT start_time, end_time, is_all_day FROM calendar_events WHERE event_date = ?',
@@ -413,13 +466,13 @@ export async function handleEventsRoutes(
       );
     }
 
-    const body = (await req.json()) as {
+    const parsed = await parseValidatedJson<{
       calendarId?: string;
-      title?: string;
+      title: string;
       description?: string;
       category?: string;
       eventType?: string;
-      eventDate?: string;
+      eventDate: string;
       startTime?: string;
       endTime?: string;
       isAllDay?: boolean;
@@ -432,7 +485,18 @@ export async function handleEventsRoutes(
       participantEmails?: string[];
       status?: string;
       department?: string;
-    };
+    }>(req, {
+      ...EVENT_BASE_SCHEMA,
+      title: { type: 'string', required: true, minLength: 2, maxLength: 140 },
+      eventDate: {
+        type: 'string',
+        required: true,
+        pattern: PATTERNS.ymdDate,
+        patternMessage: 'eventDate must be in YYYY-MM-DD format.',
+      },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+    const body = parsed.data;
 
     const title = body.title?.trim() ?? '';
     const description = body.description?.trim() ?? '';
@@ -745,11 +809,15 @@ export async function handleEventsRoutes(
     const eventId = url.pathname
       .slice('/api/events/'.length, -'/rsvp'.length)
       .trim();
-    const body = (await req.json()) as { status?: string };
-    const status = body.status?.trim().toLowerCase() ?? '';
-    if (!VALID_RSVP.has(status)) {
-      return jsonResponse({ error: 'Invalid RSVP status.' }, 400);
-    }
+    const parsed = await parseValidatedJson<{ status: string }>(req, {
+      status: {
+        type: 'string',
+        required: true,
+        enum: ['pending', 'accepted', 'declined', 'tentative'],
+      },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+    const status = parsed.data.status;
 
     const now = new Date().toISOString();
     await db.execute({
@@ -803,19 +871,16 @@ export async function handleEventsRoutes(
       );
     }
 
-    const body = (await req.json()) as {
-      decision?: string;
+    const parsed = await parseValidatedJson<{
+      decision: string;
       reason?: string;
-    };
-    const decision = body.decision?.trim().toLowerCase() ?? '';
-    if (decision !== 'approved' && decision !== 'rejected') {
-      return jsonResponse(
-        { error: "Decision must be 'approved' or 'rejected'." },
-        400
-      );
-    }
-
-    const reason = decision === 'rejected' ? (body.reason?.trim() ?? '') : '';
+    }>(req, {
+      decision: { type: 'string', required: true, enum: ['approved', 'rejected'] },
+      reason: { type: 'string', maxLength: 500 },
+    });
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+    const decision = parsed.data.decision;
+    const reason = decision === 'rejected' ? (parsed.data.reason ?? '') : '';
     const now = new Date().toISOString();
 
     await db.execute({
@@ -896,7 +961,8 @@ export async function handleEventsRoutes(
       );
     }
 
-    const body = (await req.json()) as {
+    const parsed = await parseValidatedJson<{
+      calendarId?: string;
       title?: string;
       description?: string;
       category?: string;
@@ -914,7 +980,9 @@ export async function handleEventsRoutes(
       participantEmails?: string[];
       status?: string;
       department?: string;
-    };
+    }>(req, EVENT_BASE_SCHEMA);
+    if (!parsed.ok) return jsonResponse({ error: parsed.error }, 400);
+    const body = parsed.data;
 
     const title = body.title?.trim() ?? String(existing.title);
     const description =
